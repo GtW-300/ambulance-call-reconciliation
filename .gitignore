@@ -1,0 +1,40 @@
+﻿.venv/
+__pycache__/
+*.py[cod]
+.env
+.env.*
+!.env.example
+
+# Private company data
+data/
+inputs/
+outputs/
+*.xlsx
+*.xls
+*.xlsm
+*.csv
+
+# Local databases
+*.db
+*.sqlite
+*.sqlite3
+
+# GIS data
+gis_data/
+*.gpkg
+*.shp
+*.shx
+*.dbf
+*.prj
+*.geojson
+
+# Build files
+build/
+dist/
+*.spec
+
+# Logs and OS files
+logs/
+*.log
+Thumbs.db
+.DS_Store
