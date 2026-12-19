@@ -5,9 +5,8 @@ import pandas as pd
 from shapely.geometry import Point
 
 from src.core.config_loader import load_config
-
-
-GIS_DIRECTORY = Path(__file__).resolve().parents[2] / "gis_data"
+from src.core.resource_paths import resource_path
+GIS_DIRECTORY = resource_path("gis_data")
 
 CHESTER_GIS_FILE = GIS_DIRECTORY / "municipal_boundaries.geojson"
 DELAWARE_GIS_FILE = GIS_DIRECTORY / "delaware_municipal_boundaries.geojson"
@@ -169,3 +168,4 @@ if __name__ == "__main__":
             boundaries["REPORTING_MUNICIPALITY"] == "Chadds Ford"
         ]),
     )
+

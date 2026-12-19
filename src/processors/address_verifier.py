@@ -1,14 +1,10 @@
 ﻿import re
 import geopandas as gpd
-
+from src.core.resource_paths import resource_path
 from pathlib import Path
 
 
-GIS_FILE = (
-    Path(__file__).resolve().parents[2]
-    / "gis_data"
-    / "site_address_points.geojson"
-)
+GIS_FILE = resource_path("gis_data", "site_address_points.geojson")
 
 STREET_SUFFIXES = {
     "STREET": "ST",
@@ -150,3 +146,4 @@ def verify_address(
         "municipality": municipalities[0],
         "status": "ADDRESS MATCHED",
     }
+
