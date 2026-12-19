@@ -3,15 +3,17 @@
 import pandas as pd
 
 from src.core.config_loader import load_config
-from src.processors.header_mapper import map_headers
+from src.processors.header_review import (
+    map_headers_with_ai_review,
+    format_header_error,
+)
 
 
 def load_active_alert(file_path):
-    """Load and validate the Active Alert worksheet."""
+    """Load, review, and validate the Active Alert worksheet."""
     config = load_config()
     file_settings = config["files"]
 
-    sheet_name = "Worksheet"
     file_path = Path(file_path)
 
     if not file_path.exists():
@@ -19,11 +21,9 @@ def load_active_alert(file_path):
 
     dataframe = pd.read_excel(
         file_path,
-        sheet_name=sheet_name,
+        sheet_name="Worksheet",
         dtype=str,
     )
-
-    dataframe = map_headers(dataframe, "active_alert")
 
     required_columns = [
         file_settings["active_alert_fnumber_column"],
@@ -34,14 +34,20 @@ def load_active_alert(file_path):
         file_settings["active_alert_longitude_column"],
     ]
 
-    missing_columns = [
+    dataframe = map_headers_with_ai_review(
+        dataframe,
+        "active_alert",
+        required_columns,
+    )
+
+    missing = [
         column for column in required_columns
         if column not in dataframe.columns
     ]
 
-    if missing_columns:
+    if missing:
         raise ValueError(
-            f"Active Alert file is missing required columns: {missing_columns}"
+            format_header_error("Active Alert", missing, dataframe)
         )
 
     return dataframe

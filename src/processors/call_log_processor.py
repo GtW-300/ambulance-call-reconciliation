@@ -3,16 +3,16 @@
 import pandas as pd
 
 from src.core.config_loader import load_config
-from src.processors.header_mapper import map_headers
+from src.processors.header_review import (
+    map_headers_with_ai_review,
+    format_header_error,
+)
 
 
 def load_call_log(file_path: str | Path) -> pd.DataFrame:
-    """Load, normalize headers, and validate the Call Log worksheet."""
-
+    """Load, review, and validate the Call Log worksheet."""
     config = load_config()
     file_settings = config["files"]
-
-    sheet_name = file_settings["call_log_sheet"]
 
     file_path = Path(file_path)
 
@@ -21,11 +21,9 @@ def load_call_log(file_path: str | Path) -> pd.DataFrame:
 
     dataframe = pd.read_excel(
         file_path,
-        sheet_name=sheet_name,
+        sheet_name=file_settings["call_log_sheet"],
         dtype=str,
     )
-
-    dataframe = map_headers(dataframe, "call_log")
 
     required_columns = [
         file_settings["call_log_fnumber_column"],
@@ -33,15 +31,20 @@ def load_call_log(file_path: str | Path) -> pd.DataFrame:
         "Dispatch Date",
     ]
 
-    missing_columns = [
+    dataframe = map_headers_with_ai_review(
+        dataframe,
+        "call_log",
+        required_columns,
+    )
+
+    missing = [
         column for column in required_columns
         if column not in dataframe.columns
     ]
 
-    if missing_columns:
+    if missing:
         raise ValueError(
-            "Call Log is missing required columns: "
-            + ", ".join(missing_columns)
+            format_header_error("Call Log", missing, dataframe)
         )
 
     return dataframe

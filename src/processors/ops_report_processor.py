@@ -4,10 +4,14 @@ import pandas as pd
 
 from src.core.config_loader import load_config
 from src.processors.header_mapper import map_headers
+from src.processors.header_review import (
+    map_headers_with_ai_review,
+    format_header_error,
+)
 
 
 def load_ops_report(file_path):
-    """Load and validate the Ops Report CSV."""
+    """Load, review, and validate the Ops Report CSV."""
     config = load_config()
     file_settings = config["files"]
 
@@ -23,21 +27,27 @@ def load_ops_report(file_path):
         encoding="utf-8-sig",
     )
 
-    dataframe = map_headers(dataframe, "ops_report")
-
+    # This call enforces the exact Ops Report Fnumber header.
+    # AI cannot substitute or remap this field.
     required_columns = [
         file_settings["ops_report_fnumber_column"],
         file_settings["ops_report_covering_column"],
     ]
 
-    missing_columns = [
+    dataframe = map_headers_with_ai_review(
+        dataframe,
+        "ops_report",
+        required_columns,
+    )
+
+    missing = [
         column for column in required_columns
         if column not in dataframe.columns
     ]
 
-    if missing_columns:
+    if missing:
         raise ValueError(
-            f"Ops Report file is missing required columns: {missing_columns}"
+            format_header_error("Ops Report", missing, dataframe)
         )
 
     return dataframe
