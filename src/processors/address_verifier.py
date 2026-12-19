@@ -96,7 +96,10 @@ def load_address_reference() -> gpd.GeoDataFrame:
     return addresses
 
 
-def verify_address(active_alert_address: str) -> dict:
+def verify_address(
+    active_alert_address: str,
+    address_reference: gpd.GeoDataFrame | None = None,
+) -> dict:
     """
     Compare an Active Alert address against county address points.
 
@@ -114,7 +117,10 @@ def verify_address(active_alert_address: str) -> dict:
 
     normalized = normalize_address(active_alert_address)
 
-    addresses = load_address_reference()
+    if address_reference is None:
+        address_reference = load_address_reference()
+
+    addresses = address_reference
 
     matches = addresses[
         addresses["NORMALIZED_ADDRESS"] == normalized
