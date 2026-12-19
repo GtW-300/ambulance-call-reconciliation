@@ -64,7 +64,10 @@ def source_data(tmp_path):
 
     for role in ("call_log", "active_alert", "ops_report"):
         path = tmp_path / f"{role}.csv"
-        path.write_text(f"synthetic test file for {role}", encoding="utf-8")
+        path.write_text(
+            f"synthetic test file for {role}",
+            encoding="utf-8",
+        )
         source_files[role] = path
 
     return call_log, active_alert, ops_report, source_files
@@ -127,6 +130,48 @@ def test_process_import_generates_report_and_saves_history(
 
     assert len(history) == 1
     assert history.iloc[0]["Fnumber"] == "1001"
+
+
+def test_duplicate_import_is_rejected_before_report_overwrite(
+    tmp_path,
+    mock_gis,
+    source_data,
+):
+    boundaries, addresses = mock_gis
+    call_log, active_alert, ops_report, source_files = source_data
+
+    database = tmp_path / "history.db"
+    output = tmp_path / "report.xlsx"
+
+    process_import(
+        call_log=call_log,
+        active_alert=active_alert,
+        ops_report=ops_report,
+        source_files=source_files,
+        output_path=output,
+        database_path=database,
+        boundaries=boundaries,
+        address_reference=addresses,
+    )
+
+    # Put a marker in the report path to detect accidental overwriting.
+    output.write_text("existing report must be preserved", encoding="utf-8")
+
+    with pytest.raises(ValueError, match="already been imported"):
+        process_import(
+            call_log=call_log,
+            active_alert=active_alert,
+            ops_report=ops_report,
+            source_files=source_files,
+            output_path=output,
+            database_path=database,
+            boundaries=boundaries,
+            address_reference=addresses,
+        )
+
+    assert output.read_text(encoding="utf-8") == (
+        "existing report must be preserved"
+    )
 
 
 def test_process_import_rejects_missing_source_file(

@@ -139,7 +139,9 @@ def save_import(
         ).fetchone()
 
         if existing:
-            raise ValueError("This source file combination has already been imported.")
+            raise ValueError(
+                "This source file combination has already been imported."
+            )
 
         cursor = connection.execute(
             """
@@ -222,7 +224,9 @@ def replace_reporting_month(
         ).fetchone()
 
         if existing:
-            raise ValueError("This source file combination has already been imported.")
+            raise ValueError(
+                "This source file combination has already been imported."
+            )
 
         # Remove only calls from the month being corrected.
         connection.execute(
@@ -257,3 +261,16 @@ def replace_reporting_month(
         _insert_calls(connection, calls, batch_id)
 
     return batch_id
+
+
+def has_imported_source(source_hash: str, database_path=None) -> bool:
+    """Check whether this three-file combination was already imported."""
+    initialize_database(database_path)
+
+    with get_connection(database_path) as connection:
+        existing = connection.execute(
+            "SELECT 1 FROM import_batches WHERE source_hash = ?",
+            (source_hash,),
+        ).fetchone()
+
+    return existing is not None

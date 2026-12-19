@@ -9,6 +9,7 @@ from src.core.pipeline import process_ambulance_records
 from src.database.history import (
     get_historical_calls,
     save_import,
+    has_imported_source,
 )
 from src.reports.report_generator import (
     generate_municipality_summary,
@@ -25,12 +26,8 @@ REQUIRED_SOURCE_FILES = {
 
 
 def calculate_source_hash(source_files: dict[str, str | Path]) -> str:
-    """
-    Calculate one SHA-256 fingerprint for the three uploaded source files.
+    """Calculate one SHA-256 fingerprint for the three uploaded files."""
 
-    File contents and their roles are included, so changing any source
-    file produces a different import fingerprint.
-    """
     if set(source_files) != REQUIRED_SOURCE_FILES:
         raise ValueError(
             "Provide exactly these source files: "
@@ -72,16 +69,18 @@ def process_import(
     """
     Process one three-file import and generate its historical report.
 
-    The report is generated before the current import is saved, preventing
-    the current calls from being counted twice in YTD calculations.
-
-    Returns the reconciliation results, reporting tables, output path,
-    and database import batch ID.
+    Duplicate imports are rejected before processing or report creation.
+    The report is generated before the current calls are saved.
     """
 
     source_hash = calculate_source_hash(source_files)
 
-    # Reconcile Fnumbers and verify geography.
+    if has_imported_source(source_hash, database_path):
+        raise ValueError(
+            "These three source files have already been imported. "
+            "No new report was generated."
+        )
+
     results = process_ambulance_records(
         call_log=call_log,
         active_alert=active_alert,
@@ -95,10 +94,8 @@ def process_import(
     if calls.empty:
         raise ValueError("The reconciliation produced no call records.")
 
-    # Retrieve previously saved calls.
     historical_calls = get_historical_calls(database_path)
 
-    # Calculate monthly and YTD figures using history plus this import.
     summary = generate_municipality_summary(
         calls=calls,
         historical_calls=historical_calls,
@@ -106,7 +103,6 @@ def process_import(
 
     exceptions = generate_exception_summary(calls)
 
-    # Generate the report before saving the current import.
     report_path = generate_excel_report(
         calls=calls,
         summary=summary,
@@ -114,7 +110,6 @@ def process_import(
         output_path=output_path,
     )
 
-    # Save the current import after successful report generation.
     batch_id = save_import(
         calls=calls,
         source_hash=source_hash,
