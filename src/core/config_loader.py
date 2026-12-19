@@ -14,7 +14,7 @@ def load_config() -> dict[str, Any]:
             f"Configuration file not found: {CONFIG_PATH}"
         )
 
-    with CONFIG_PATH.open("r", encoding="utf-8") as config_file:
+    with CONFIG_PATH.open("r", encoding="utf-8-sig") as config_file:
         return json.load(config_file)
 
 

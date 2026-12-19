@@ -3,21 +3,16 @@
 import pandas as pd
 
 from src.core.config_loader import load_config
+from src.processors.header_mapper import map_headers
 
 
 def load_call_log(file_path: str | Path) -> pd.DataFrame:
-    """Load and validate the Call Log Responses worksheet."""
+    """Load, normalize headers, and validate the Call Log worksheet."""
 
     config = load_config()
     file_settings = config["files"]
 
     sheet_name = file_settings["call_log_sheet"]
-
-    required_columns = [
-        file_settings["call_log_fnumber_column"],
-        file_settings["call_log_address_column"],
-        "Dispatch Date",
-    ]
 
     file_path = Path(file_path)
 
@@ -29,6 +24,14 @@ def load_call_log(file_path: str | Path) -> pd.DataFrame:
         sheet_name=sheet_name,
         dtype=str,
     )
+
+    dataframe = map_headers(dataframe, "call_log")
+
+    required_columns = [
+        file_settings["call_log_fnumber_column"],
+        file_settings["call_log_address_column"],
+        "Dispatch Date",
+    ]
 
     missing_columns = [
         column for column in required_columns
