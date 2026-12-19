@@ -1,4 +1,5 @@
-﻿import pandas as pd
+﻿
+import pandas as pd
 
 from src.core.config_loader import load_config
 
@@ -10,8 +11,11 @@ def generate_municipality_summary(
     """
     Generate monthly and year-to-date municipality statistics.
 
-    Only geographically verified calls contribute to official totals.
+    Only geographically verified calls in approved municipalities
+    contribute to official totals.
+
     Historical calls can be supplied from the local database.
+    YTD totals reset at the beginning of each calendar year.
     """
 
     config = load_config()
@@ -50,6 +54,8 @@ def generate_municipality_summary(
         current["Dispatch Date"].dt.to_period("M").astype(str)
     )
 
+    current["Reporting Year"] = current["Dispatch Date"].dt.year
+
     verified = current[
         (current["Geographic Verification"] == "VERIFIED")
         & (current["Verified Municipality"].isin(municipalities))
@@ -69,7 +75,7 @@ def generate_municipality_summary(
 
     municipality_monthly = (
         verified.groupby(
-            ["Verified Municipality", "Reporting Month"]
+            ["Verified Municipality", "Reporting Month", "Reporting Year"]
         )
         .size()
         .rename("Monthly Calls")
@@ -77,9 +83,17 @@ def generate_municipality_summary(
 
     covering_monthly = (
         verified.assign(
-            Is_Covering=verified["Covering Agency"].fillna("").str.strip().ne("")
+            Is_Covering=(
+                verified["Covering Agency"]
+                .fillna("")
+                .astype(str)
+                .str.strip()
+                .ne("")
+            )
         )
-        .groupby(["Verified Municipality", "Reporting Month"])["Is_Covering"]
+        .groupby(
+            ["Verified Municipality", "Reporting Month", "Reporting Year"]
+        )["Is_Covering"]
         .sum()
         .rename("Covering Calls")
     )
@@ -91,7 +105,9 @@ def generate_municipality_summary(
 
     summary["Percentage of Verified Calls"] = (
         summary["Monthly Calls"]
-        / summary.index.get_level_values("Reporting Month").map(monthly_totals)
+        / summary.index.get_level_values("Reporting Month").map(
+            monthly_totals
+        )
         * 100
     )
 
@@ -104,14 +120,16 @@ def generate_municipality_summary(
     summary["Covering Calls"] = summary["Covering Calls"].astype(int)
 
     summary = summary.sort_values(
-        ["Reporting Month", "Municipality"]
+        ["Reporting Year", "Reporting Month", "Municipality"]
     ).reset_index(drop=True)
 
     summary["YTD Calls"] = (
-        summary.groupby("Municipality")["Monthly Calls"].cumsum()
+        summary.groupby(
+            ["Reporting Year", "Municipality"]
+        )["Monthly Calls"].cumsum()
     )
 
-    return summary
+    return summary.drop(columns=["Reporting Year"])
 
 
 def generate_exception_summary(calls: pd.DataFrame) -> pd.DataFrame:

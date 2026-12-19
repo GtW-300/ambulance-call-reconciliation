@@ -1,4 +1,5 @@
-﻿import pandas as pd
+﻿
+import pandas as pd
 
 from src.reports.report_generator import (
     generate_municipality_summary,
@@ -92,6 +93,31 @@ def test_unverified_calls_excluded_from_official_totals():
     summary = generate_municipality_summary(make_calls())
 
     assert summary["Monthly Calls"].sum() == 4
+
+
+def test_ytd_resets_for_new_calendar_year():
+    calls = pd.DataFrame([
+        {
+            "Verified Municipality": "West Goshen",
+            "Geographic Verification": "VERIFIED",
+            "Dispatch Date": "2026-12-15",
+            "Covering Agency": "",
+        },
+        {
+            "Verified Municipality": "West Goshen",
+            "Geographic Verification": "VERIFIED",
+            "Dispatch Date": "2027-01-05",
+            "Covering Agency": "",
+        },
+    ])
+
+    summary = generate_municipality_summary(calls)
+
+    january_2027 = summary[
+        summary["Reporting Month"] == "2027-01"
+    ].iloc[0]
+
+    assert january_2027["YTD Calls"] == 1
 
 
 def test_exception_summary():
