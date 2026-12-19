@@ -1,0 +1,141 @@
+
+import geopandas as gpd
+import pandas as pd
+import pytest
+from shapely.geometry import Point, Polygon
+
+from src.core.application_service import (
+    calculate_source_hash,
+    process_import,
+)
+
+
+@pytest.fixture
+def mock_gis():
+    boundaries = gpd.GeoDataFrame(
+        {"REPORTING_MUNICIPALITY": ["West Goshen"]},
+        geometry=[
+            Polygon([
+                (-75.7, 39.9),
+                (-75.6, 39.9),
+                (-75.6, 40.0),
+                (-75.7, 40.0),
+            ])
+        ],
+        crs="EPSG:4326",
+    )
+
+    addresses = gpd.GeoDataFrame(
+        {
+            "FULL_ADDRESS": ["123 MAIN ST"],
+            "NORMALIZED_ADDRESS": ["123 MAIN ST"],
+            "REPORTING_MUNICIPALITY": ["West Goshen"],
+        },
+        geometry=[Point(-75.65, 39.95)],
+        crs="EPSG:4326",
+    )
+
+    return boundaries, addresses
+
+
+@pytest.fixture
+def source_data(tmp_path):
+    call_log = pd.DataFrame([{
+        "Incident Number": "1001",
+        "Incident Location": "123 Main Street",
+        "Dispatch Date": "2026-01-15",
+    }])
+
+    active_alert = pd.DataFrame([{
+        "cad_code": "1001",
+        "address": "123 Main Street",
+        "city": "West Chester",
+        "state": "PA",
+        "lat": "39.95",
+        "lon": "-75.65",
+    }])
+
+    ops_report = pd.DataFrame([{
+        "EMS Response Number - eResponse.04": "1001",
+        "Covering Other EMS Agency": "",
+    }])
+
+    source_files = {}
+
+    for role in ("call_log", "active_alert", "ops_report"):
+        path = tmp_path / f"{role}.csv"
+        path.write_text(f"synthetic test file for {role}", encoding="utf-8")
+        source_files[role] = path
+
+    return call_log, active_alert, ops_report, source_files
+
+
+def test_source_hash_changes_when_file_changes(tmp_path):
+    source_files = {}
+
+    for role in ("call_log", "active_alert", "ops_report"):
+        path = tmp_path / f"{role}.csv"
+        path.write_text(f"original {role}", encoding="utf-8")
+        source_files[role] = path
+
+    original_hash = calculate_source_hash(source_files)
+
+    source_files["ops_report"].write_text(
+        "corrected ops report",
+        encoding="utf-8",
+    )
+
+    corrected_hash = calculate_source_hash(source_files)
+
+    assert original_hash != corrected_hash
+
+
+def test_process_import_generates_report_and_saves_history(
+    tmp_path,
+    mock_gis,
+    source_data,
+):
+    boundaries, addresses = mock_gis
+    call_log, active_alert, ops_report, source_files = source_data
+
+    database = tmp_path / "history.db"
+    output = tmp_path / "report.xlsx"
+
+    result = process_import(
+        call_log=call_log,
+        active_alert=active_alert,
+        ops_report=ops_report,
+        source_files=source_files,
+        output_path=output,
+        database_path=database,
+        boundaries=boundaries,
+        address_reference=addresses,
+    )
+
+    assert output.exists()
+    assert result["batch_id"] == 1
+    assert len(result["reconciled_calls"]) == 1
+    assert result["reconciled_calls"].iloc[0][
+        "Geographic Verification"
+    ] == "VERIFIED"
+
+    assert result["summary"].iloc[0]["Monthly Calls"] == 1
+
+    from src.database.history import get_historical_calls
+
+    history = get_historical_calls(database)
+
+    assert len(history) == 1
+    assert history.iloc[0]["Fnumber"] == "1001"
+
+
+def test_process_import_rejects_missing_source_file(
+    tmp_path,
+    source_data,
+):
+    _, _, _, source_files = source_data
+
+    source_files["ops_report"] = tmp_path / "missing.csv"
+
+    with pytest.raises(FileNotFoundError):
+        calculate_source_hash(source_files)
