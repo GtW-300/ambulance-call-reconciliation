@@ -42,3 +42,4 @@ Thumbs.db
 # Bundled local AI runtime and model
 packaging/ollama/
 packaging/*.tmp
+installer_output/
