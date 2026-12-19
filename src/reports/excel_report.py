@@ -1,4 +1,4 @@
-﻿from pathlib import Path
+from pathlib import Path
 
 import pandas as pd
 from openpyxl.styles import Font, PatternFill, Alignment
@@ -10,6 +10,7 @@ def generate_excel_report(
     summary: pd.DataFrame,
     exceptions: pd.DataFrame,
     output_path: str | Path,
+    exception_records: pd.DataFrame | None = None,
 ) -> Path:
     """Create the ambulance reconciliation Excel report."""
 
@@ -48,6 +49,10 @@ def generate_excel_report(
 
     outside_records = outside[outside_columns].copy()
 
+    exception_sheet = (
+        exception_records if exception_records is not None else exceptions
+    )
+
     with pd.ExcelWriter(output_path, engine="openpyxl") as writer:
         summary.to_excel(
             writer,
@@ -61,7 +66,7 @@ def generate_excel_report(
             index=False,
         )
 
-        exceptions.to_excel(
+        exception_sheet.to_excel(
             writer,
             sheet_name="Exceptions",
             index=False,

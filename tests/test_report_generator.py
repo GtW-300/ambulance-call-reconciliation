@@ -129,3 +129,99 @@ def test_exception_summary():
     ].iloc[0]
 
     assert manual_review["Call Count"] == 1
+
+def test_detailed_exception_register_includes_call_level_issues():
+    from src.reports.report_generator import generate_exception_records
+
+    calls = pd.DataFrame([
+        {
+            "Fnumber": "1001",
+            "Active Alert Address": "123 MAIN ST",
+            "Dispatch Date": "2026-01-05",
+            "Active Alert Match": "MATCHED",
+            "Call Log Duplicate": True,
+            "Active Alert Duplicate": False,
+            "Ops Report Match": "MATCHED",
+            "Geographic Verification": "VERIFIED",
+            "Covering Agency": "",
+        },
+        {
+            "Fnumber": "1002",
+            "Active Alert Address": "456 OAK RD",
+            "Dispatch Date": "2026-01-06",
+            "Active Alert Match": "NO ACTIVE ALERT MATCH",
+            "Call Log Duplicate": False,
+            "Active Alert Duplicate": False,
+            "Ops Report Match": "UNKNOWN - MANUAL REVIEW",
+            "Geographic Verification": "MANUAL REVIEW - ADDRESS VERIFICATION",
+            "Covering Agency": "",
+        },
+    ])
+
+    exceptions = generate_exception_records(calls)
+    types = set(exceptions["Exception Type"])
+
+    assert "DUPLICATE CALL LOG FNUMBER" in types
+    assert "ACTIVE ALERT MATCH FAILURE" in types
+    assert "OPS REPORT MATCH FAILURE" in types
+    assert "GEOGRAPHIC REVIEW" in types
+    assert "1001" in exceptions["Fnumber"].values
+    assert "1002" in exceptions["Fnumber"].values
+
+
+def test_detailed_exception_register_includes_unmatched_source_rows():
+    from src.reports.report_generator import generate_exception_records
+
+    calls = pd.DataFrame([
+        {
+            "Fnumber": "1001",
+            "Active Alert Match": "MATCHED",
+            "Call Log Duplicate": False,
+            "Active Alert Duplicate": False,
+            "Ops Report Match": "MATCHED",
+            "Geographic Verification": "VERIFIED",
+            "Covering Agency": "",
+        }
+    ])
+
+    results = {
+        "unmatched_active_alert": pd.DataFrame([
+            {"cad_code": "2001", "address": "10 MAIN ST",
+             "Review Reason": "NO CALL LOG MATCH"}
+        ]),
+        "unmatched_ops_report": pd.DataFrame([
+            {"EMS Response Number - eResponse.04": "3001",
+             "Covering Other EMS Agency": "Example EMS",
+             "Review Reason": "NO ACTIVE ALERT FNUMBER MATCH"}
+        ]),
+        "duplicate_active_alert": pd.DataFrame(),
+        "duplicate_ops_report": pd.DataFrame(),
+    }
+
+    exceptions = generate_exception_records(calls, results)
+
+    assert "UNMATCHED ACTIVE ALERT RECORD" in exceptions["Exception Type"].values
+    assert "UNMATCHED OPS REPORT RECORD" in exceptions["Exception Type"].values
+    assert "2001" in exceptions["Fnumber"].values
+    assert "3001" in exceptions["Fnumber"].values
+
+
+def test_detailed_exception_register_empty_when_everything_is_verified():
+    from src.reports.report_generator import generate_exception_records
+
+    calls = pd.DataFrame([
+        {
+            "Fnumber": "1001",
+            "Active Alert Match": "MATCHED",
+            "Call Log Duplicate": False,
+            "Active Alert Duplicate": False,
+            "Ops Report Match": "MATCHED",
+            "Geographic Verification": "VERIFIED",
+            "Covering Agency": "",
+        }
+    ])
+
+    exceptions = generate_exception_records(calls)
+
+    assert exceptions.empty
+    assert "Exception Type" in exceptions.columns

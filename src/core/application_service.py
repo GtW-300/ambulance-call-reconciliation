@@ -14,6 +14,7 @@ from src.database.history import (
 from src.reports.report_generator import (
     generate_municipality_summary,
     generate_exception_summary,
+    generate_exception_records,
 )
 from src.reports.excel_report import generate_excel_report
 
@@ -102,12 +103,14 @@ def process_import(
     )
 
     exceptions = generate_exception_summary(calls)
+    exception_records = generate_exception_records(calls, results)
 
     report_path = generate_excel_report(
         calls=calls,
         summary=summary,
         exceptions=exceptions,
         output_path=output_path,
+        exception_records=exception_records,
     )
 
     batch_id = save_import(
@@ -120,6 +123,7 @@ def process_import(
         **results,
         "summary": summary,
         "exceptions": exceptions,
+        "exception_records": exception_records,
         "report_path": report_path,
         "batch_id": batch_id,
         "source_hash": source_hash,

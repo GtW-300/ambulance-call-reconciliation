@@ -123,6 +123,8 @@ def test_process_import_generates_report_and_saves_history(
     ] == "VERIFIED"
 
     assert result["summary"].iloc[0]["Monthly Calls"] == 1
+    assert "exception_records" in result
+    assert result["exception_records"].empty
 
     from src.database.history import get_historical_calls
 

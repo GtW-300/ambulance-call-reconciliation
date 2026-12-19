@@ -147,3 +147,142 @@ def generate_exception_summary(calls: pd.DataFrame) -> pd.DataFrame:
         .sort_values("Call Count", ascending=False)
         .reset_index(drop=True)
     )
+import pandas as pd
+
+
+EXCEPTION_COLUMNS = [
+    "Exception Type",
+    "Source",
+    "Fnumber",
+    "Address",
+    "Dispatch Date",
+    "Details",
+    "Geographic Verification",
+    "Covering Agency",
+]
+
+
+def generate_exception_records(
+    calls: pd.DataFrame,
+    reconciliation_results: dict | None = None,
+) -> pd.DataFrame:
+    """Build an actionable, row-level register of reconciliation exceptions."""
+
+    rows = []
+
+    def add_exception(
+        exception_type,
+        source,
+        record=None,
+        details="",
+        fnumber=None,
+        address=None,
+        dispatch_date=None,
+    ):
+        record = record if isinstance(record, dict) else {}
+
+        rows.append({
+            "Exception Type": exception_type,
+            "Source": source,
+            "Fnumber": (
+                fnumber if fnumber is not None
+                else record.get("Fnumber", record.get("cad_code",
+                     record.get("Incident Number",
+                     record.get("EMS Response Number - eResponse.04", ""))))
+            ),
+            "Address": (
+                address if address is not None
+                else record.get("Active Alert Address",
+                     record.get("address",
+                     record.get("Incident Location", "")))
+            ),
+            "Dispatch Date": (
+                dispatch_date if dispatch_date is not None
+                else record.get("Dispatch Date", "")
+            ),
+            "Details": details,
+            "Geographic Verification": record.get(
+                "Geographic Verification", ""
+            ),
+            "Covering Agency": record.get("Covering Agency", ""),
+        })
+
+    for _, call in calls.iterrows():
+        record = call.to_dict()
+        fnumber = record.get("Fnumber", "")
+
+        if record.get("Call Log Fnumber Status") == (
+            "MISSING FNUMBER - MANUAL REVIEW"
+        ):
+            add_exception(
+                "MISSING FNUMBER",
+                "Call Log",
+                record,
+                "Call Log record has no Fnumber.",
+            )
+
+        if record.get("Active Alert Match") != "MATCHED":
+            add_exception(
+                "ACTIVE ALERT MATCH FAILURE",
+                "Call Log / Active Alert",
+                record,
+                str(record.get("Active Alert Match", "No match")),
+            )
+
+        if bool(record.get("Call Log Duplicate", False)):
+            add_exception(
+                "DUPLICATE CALL LOG FNUMBER",
+                "Call Log",
+                record,
+                "This Fnumber occurs multiple times. Every call row is retained.",
+            )
+
+        if bool(record.get("Active Alert Duplicate", False)):
+            add_exception(
+                "DUPLICATE ACTIVE ALERT FNUMBER",
+                "Active Alert",
+                record,
+                "Multiple Active Alert records share this Fnumber.",
+            )
+
+        if record.get("Ops Report Match") != "MATCHED":
+            add_exception(
+                "OPS REPORT MATCH FAILURE",
+                "Ops Report",
+                record,
+                str(record.get("Ops Report Match", "Unknown")),
+            )
+
+        if record.get("Geographic Verification") != "VERIFIED":
+            add_exception(
+                "GEOGRAPHIC REVIEW",
+                "Geographic Verification",
+                record,
+                str(record.get("Geographic Verification", "Unknown")),
+            )
+
+    results = reconciliation_results or {}
+
+    source_exceptions = [
+        ("unmatched_active_alert", "UNMATCHED ACTIVE ALERT RECORD", "Active Alert"),
+        ("unmatched_ops_report", "UNMATCHED OPS REPORT RECORD", "Ops Report"),
+        ("duplicate_active_alert", "DUPLICATE ACTIVE ALERT SOURCE ROW", "Active Alert"),
+        ("duplicate_ops_report", "DUPLICATE OPS REPORT SOURCE ROW", "Ops Report"),
+    ]
+
+    for result_key, exception_type, source in source_exceptions:
+        frame = results.get(result_key)
+
+        if frame is None or frame.empty:
+            continue
+
+        for _, source_row in frame.iterrows():
+            record = source_row.to_dict()
+            add_exception(
+                exception_type,
+                source,
+                record,
+                str(record.get("Review Reason", exception_type)),
+            )
+
+    return pd.DataFrame(rows, columns=EXCEPTION_COLUMNS)

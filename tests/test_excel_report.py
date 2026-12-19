@@ -109,3 +109,47 @@ def test_excel_report_preserves_verified_fnumber(tmp_path):
     assert sheet["A2"].value == "001001"
 
     workbook.close()
+
+def test_excel_report_uses_detailed_exception_records(tmp_path):
+    calls = pd.DataFrame([
+        {
+            "Fnumber": "1001",
+            "Active Alert Address": "123 MAIN ST",
+            "Verified Municipality": "West Goshen",
+            "Geographic Verification": "VERIFIED",
+            "Covering Agency": "",
+            "Dispatch Date": "2026-01-05",
+        }
+    ])
+
+    detailed = pd.DataFrame([
+        {
+            "Exception Type": "DUPLICATE CALL LOG FNUMBER",
+            "Source": "Call Log",
+            "Fnumber": "1001",
+            "Address": "123 MAIN ST",
+            "Dispatch Date": "2026-01-05",
+            "Details": "Duplicate retained",
+            "Geographic Verification": "VERIFIED",
+            "Covering Agency": "",
+        }
+    ])
+
+    output = tmp_path / "detailed_exceptions.xlsx"
+
+    generate_excel_report(
+        calls=calls,
+        summary=pd.DataFrame(),
+        exceptions=pd.DataFrame(),
+        output_path=output,
+        exception_records=detailed,
+    )
+
+    workbook = load_workbook(output, read_only=True)
+    sheet = workbook["Exceptions"]
+
+    assert sheet["A1"].value == "Exception Type"
+    assert sheet["C2"].value == "1001"
+    assert sheet["F2"].value == "Duplicate retained"
+
+    workbook.close()
