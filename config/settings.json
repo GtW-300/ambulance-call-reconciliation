@@ -1,0 +1,54 @@
+{
+    "application": {
+        "name": "Ambulance Call Reconciliation",
+        "version": "0.1.0",
+        "offline_mode": true
+    },
+    "ai": {
+        "provider": "ollama",
+        "model": "qwen2.5:3b",
+        "enabled": true
+    },
+    "files": {
+        "call_log_sheet": "Responses",
+        "call_log_fnumber_column": "Incident Number",
+        "call_log_address_column": "Incident Location",
+        "active_alert_fnumber_column": "cad_code",
+        "active_alert_address_column": "address",
+        "active_alert_latitude_column": "lat",
+        "active_alert_longitude_column": "lon",
+        "ops_report_fnumber_column": "EMS Response Number - eResponse.04",
+        "ops_report_covering_column": "Covering Other EMS Agency"
+    },
+    "reporting": {
+        "approved_municipalities": [
+            "West Chester",
+            "West Whiteland",
+            "West Goshen",
+            "East Bradford",
+            "East Goshen",
+            "Westtown",
+            "West Bradford",
+            "Thornbury",
+            "Birmingham",
+            "Newlin",
+            "Uwchlan",
+            "Downingtown",
+            "Caln",
+            "East Whiteland",
+            "Upper Uwchlan",
+            "East Caln",
+            "Coatesville",
+            "Chadds Ford",
+            "Charlestown",
+            "Pennsbury",
+            "Pocopson",
+            "Valley",
+            "West Pikeland",
+            "West Vincent",
+            "Willistown"
+        ],
+        "exclude_unverified_from_totals": true,
+        "include_covering_calls": true
+    }
+}
