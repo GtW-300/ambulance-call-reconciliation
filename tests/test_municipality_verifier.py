@@ -129,3 +129,41 @@ def test_boundary_between_two_municipalities_is_ambiguous(
     assert result["municipality"] is None
     assert result["status"] == "AMBIGUOUS BOUNDARY MATCH"
 
+
+def test_preloaded_boundaries_are_reused(monkeypatch):
+    import geopandas as gpd
+    from shapely.geometry import Polygon
+
+    boundaries = gpd.GeoDataFrame(
+        {
+            "REPORTING_MUNICIPALITY": ["West Goshen"],
+        },
+        geometry=[
+            Polygon([
+                (-75.7, 39.9),
+                (-75.6, 39.9),
+                (-75.6, 40.0),
+                (-75.7, 40.0),
+            ])
+        ],
+        crs="EPSG:4326",
+    )
+
+    def unexpected_reload():
+        raise AssertionError("Boundaries should not be reloaded")
+
+    monkeypatch.setattr(
+        "src.core.municipality_verifier.load_municipality_boundaries",
+        unexpected_reload,
+    )
+
+    result = __import__('src.core.municipality_verifier', fromlist=['verify_coordinates']).verify_coordinates(
+        39.95,
+        -75.65,
+        boundaries=boundaries,
+    )
+
+    assert result["municipality"] == "West Goshen"
+    assert result["status"] == "VERIFIED BY COORDINATES"
+
+

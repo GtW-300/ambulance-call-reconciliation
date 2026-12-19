@@ -92,45 +92,35 @@ def load_municipality_boundaries() -> gpd.GeoDataFrame:
     return combined
 
 
-def verify_coordinates(latitude, longitude) -> dict:
+def verify_coordinates(
+    latitude,
+    longitude,
+    boundaries: gpd.GeoDataFrame | None = None,
+) -> dict:
     """Identify the municipality containing a coordinate pair."""
 
     if latitude is None or longitude is None:
-        return {
-            "municipality": None,
-            "status": "MISSING COORDINATES",
-        }
+        return {"municipality": None, "status": "MISSING COORDINATES"}
 
     try:
         latitude = float(latitude)
         longitude = float(longitude)
     except (TypeError, ValueError):
-        return {
-            "municipality": None,
-            "status": "INVALID COORDINATES",
-        }
+        return {"municipality": None, "status": "INVALID COORDINATES"}
 
     if not (-90 <= latitude <= 90):
-        return {
-            "municipality": None,
-            "status": "INVALID COORDINATES",
-        }
+        return {"municipality": None, "status": "INVALID COORDINATES"}
 
     if not (-180 <= longitude <= 180):
-        return {
-            "municipality": None,
-            "status": "INVALID COORDINATES",
-        }
+        return {"municipality": None, "status": "INVALID COORDINATES"}
 
     if latitude == 0 and longitude == 0:
-        return {
-            "municipality": None,
-            "status": "INVALID COORDINATES",
-        }
+        return {"municipality": None, "status": "INVALID COORDINATES"}
 
-    boundaries = load_municipality_boundaries()
+    if boundaries is None:
+        boundaries = load_municipality_boundaries()
+
     point = Point(longitude, latitude)
-
     matches = boundaries[boundaries.geometry.intersects(point)]
 
     if matches.empty:
@@ -142,13 +132,9 @@ def verify_coordinates(latitude, longitude) -> dict:
     municipalities = matches["REPORTING_MUNICIPALITY"].unique().tolist()
 
     if len(municipalities) != 1:
-        return {
-            "municipality": None,
-            "status": "AMBIGUOUS BOUNDARY MATCH",
-        }
+        return {"municipality": None, "status": "AMBIGUOUS BOUNDARY MATCH"}
 
     municipality = municipalities[0]
-
     approved = load_config()["reporting"]["approved_municipalities"]
 
     if municipality not in approved:
