@@ -26,12 +26,7 @@ def verify_call_geography(
 
     result = reconciled_calls.copy()
 
-    required_columns = {
-        "Active Alert Match",
-        "Active Alert Address",
-        "Active Alert Latitude",
-        "Active Alert Longitude",
-    }
+    required_columns = {"Active Alert Match"}
 
     missing = required_columns - set(result.columns)
 
