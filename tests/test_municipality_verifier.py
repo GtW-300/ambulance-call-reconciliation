@@ -118,7 +118,7 @@ def test_outside_chester_county(mock_verifier):
     result = municipality_verifier.verify_coordinates(39.0, -75.0)
 
     assert result["municipality"] is None
-    assert result["status"] == "OUTSIDE CHESTER COUNTY"
+    assert result["status"] == "OUTSIDE AVAILABLE COUNTY BOUNDARIES"
 
 
 def test_boundary_between_two_municipalities_is_ambiguous(
@@ -128,3 +128,4 @@ def test_boundary_between_two_municipalities_is_ambiguous(
 
     assert result["municipality"] is None
     assert result["status"] == "AMBIGUOUS BOUNDARY MATCH"
+

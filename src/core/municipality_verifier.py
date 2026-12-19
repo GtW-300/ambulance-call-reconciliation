@@ -1,83 +1,99 @@
 ﻿from pathlib import Path
 
 import geopandas as gpd
+import pandas as pd
 from shapely.geometry import Point
 
 from src.core.config_loader import load_config
 
 
-GIS_FILE = (
-    Path(__file__).resolve().parents[2]
-    / "gis_data"
-    / "municipal_boundaries.geojson"
-)
+GIS_DIRECTORY = Path(__file__).resolve().parents[2] / "gis_data"
 
+CHESTER_GIS_FILE = GIS_DIRECTORY / "municipal_boundaries.geojson"
+DELAWARE_GIS_FILE = GIS_DIRECTORY / "delaware_municipal_boundaries.geojson"
 
-# Maps official GIS names to the application's reporting names.
+MANUAL_REVIEW_MUNICIPALITIES = {"Chadds Ford"}
+
 MUNICIPALITY_NAME_MAP = {
-    "West Chester Borough": "West Chester",
-    "City of Coatesville": "Coatesville",
-    "Birmingham Township": "Birmingham",
+    "west chester borough": "West Chester",
+    "city of coatesville": "Coatesville",
+    "birmingham township": "Birmingham",
+    "chadds ford township": "Chadds Ford",
 }
 
 
 def normalize_municipality_name(name: str) -> str:
-    """Convert an official GIS municipality name to its reporting name."""
+    """Convert an official GIS name to the application's reporting name."""
 
-    if name in MUNICIPALITY_NAME_MAP:
-        return MUNICIPALITY_NAME_MAP[name]
+    if not isinstance(name, str):
+        return name
+
+    cleaned_name = name.strip()
+
+    if cleaned_name.casefold() in MUNICIPALITY_NAME_MAP:
+        return MUNICIPALITY_NAME_MAP[cleaned_name.casefold()]
 
     for suffix in (" Township", " Borough"):
-        if name.endswith(suffix):
-            return name[:-len(suffix)]
+        if cleaned_name.casefold().endswith(suffix.casefold()):
+            return cleaned_name[:-len(suffix)]
 
-    return name
+    return cleaned_name
 
 
 def load_municipality_boundaries() -> gpd.GeoDataFrame:
-    """Load Chester County municipal boundaries."""
+    """Load Chester and Delaware County municipal boundaries."""
 
-    if not GIS_FILE.exists():
+    if not CHESTER_GIS_FILE.exists():
         raise FileNotFoundError(
-            f"Municipal boundary file not found: {GIS_FILE}"
+            f"Chester County boundary file not found: {CHESTER_GIS_FILE}"
         )
 
-    boundaries = gpd.read_file(GIS_FILE)
+    if not DELAWARE_GIS_FILE.exists():
+        raise FileNotFoundError(
+            f"Delaware County boundary file not found: {DELAWARE_GIS_FILE}"
+        )
 
-    chester_county = boundaries[
-        (boundaries["COUNTY_NAME"].str.strip() == "Chester")
-        & (boundaries["STATE_NAME"].str.strip() == "Pennsylvania")
+    chester = gpd.read_file(CHESTER_GIS_FILE)
+    delaware = gpd.read_file(DELAWARE_GIS_FILE)
+
+    chester = chester[
+        (chester["COUNTY_NAME"].str.strip() == "Chester")
+        & (chester["STATE_NAME"].str.strip() == "Pennsylvania")
     ].copy()
 
-    if chester_county.empty:
-        raise ValueError(
-            "No Chester County municipal boundaries were found."
-        )
+    if chester.empty:
+        raise ValueError("No Chester County boundaries were found.")
 
-    if chester_county.crs is None:
-        raise ValueError(
-            "Municipal boundary data has no coordinate reference system."
-        )
+    if delaware.empty:
+        raise ValueError("No Delaware County boundaries were found.")
 
-    chester_county["REPORTING_MUNICIPALITY"] = (
-        chester_county["MUNI_NAME_FULL"].apply(
-            normalize_municipality_name
-        )
+    if chester.crs is None or delaware.crs is None:
+        raise ValueError("A municipal boundary dataset has no CRS.")
+
+    chester = chester.to_crs("EPSG:4326")
+    delaware = delaware.to_crs("EPSG:4326")
+
+    chester["REPORTING_MUNICIPALITY"] = (
+        chester["MUNI_NAME_FULL"].apply(normalize_municipality_name)
+    )
+    chester["SOURCE_COUNTY"] = "Chester"
+
+    delaware["REPORTING_MUNICIPALITY"] = (
+        delaware["Name"].apply(normalize_municipality_name)
+    )
+    delaware["SOURCE_COUNTY"] = "Delaware"
+
+    combined = gpd.GeoDataFrame(
+        pd.concat([chester, delaware], ignore_index=True),
+        geometry="geometry",
+        crs="EPSG:4326",
     )
 
-    return chester_county
+    return combined
 
 
-def verify_coordinates(
-    latitude,
-    longitude,
-) -> dict:
-    """
-    Identify the municipality containing a coordinate pair.
-
-    Coordinates are checked against actual municipal boundaries.
-    Unmatched, invalid, or ambiguous results are not verified.
-    """
+def verify_coordinates(latitude, longitude) -> dict:
+    """Identify the municipality containing a coordinate pair."""
 
     if latitude is None or longitude is None:
         return {
@@ -113,22 +129,17 @@ def verify_coordinates(
         }
 
     boundaries = load_municipality_boundaries()
-
     point = Point(longitude, latitude)
 
-    matches = boundaries[
-        boundaries.geometry.intersects(point)
-    ]
+    matches = boundaries[boundaries.geometry.intersects(point)]
 
-    if len(matches) == 0:
+    if matches.empty:
         return {
             "municipality": None,
-            "status": "OUTSIDE CHESTER COUNTY",
+            "status": "OUTSIDE AVAILABLE COUNTY BOUNDARIES",
         }
 
-    municipalities = matches[
-        "REPORTING_MUNICIPALITY"
-    ].unique().tolist()
+    municipalities = matches["REPORTING_MUNICIPALITY"].unique().tolist()
 
     if len(municipalities) != 1:
         return {
@@ -138,14 +149,18 @@ def verify_coordinates(
 
     municipality = municipalities[0]
 
-    approved = load_config()["reporting"][
-        "approved_municipalities"
-    ]
+    approved = load_config()["reporting"]["approved_municipalities"]
 
     if municipality not in approved:
         return {
             "municipality": municipality,
             "status": "OUTSIDE APPROVED SERVICE AREA",
+        }
+
+    if municipality in MANUAL_REVIEW_MUNICIPALITIES:
+        return {
+            "municipality": municipality,
+            "status": "MANUAL MUNICIPALITY REVIEW",
         }
 
     return {
@@ -157,12 +172,14 @@ def verify_coordinates(
 if __name__ == "__main__":
     boundaries = load_municipality_boundaries()
 
+    print("Combined municipal boundary features:", len(boundaries))
     print(
-        "Chester County boundaries loaded:",
-        len(boundaries),
-    )
-
-    print(
-        "Municipalities:",
+        "Reporting municipalities:",
         boundaries["REPORTING_MUNICIPALITY"].nunique(),
+    )
+    print(
+        "Chadds Ford features:",
+        len(boundaries[
+            boundaries["REPORTING_MUNICIPALITY"] == "Chadds Ford"
+        ]),
     )
