@@ -1,32 +1,31 @@
-﻿#define AppName "GFAC Ambulance Call Reconciliation"
-#define AppVersion "0.1.0"
-#define AppExe "GFAC_Ambulance_Reconciliation.exe"
+﻿#define MyAppName "GFAC Ambulance Call Reconciliation"
+#define MyAppVersion "0.1.0"
+#define MyAppExeName "GFAC_Ambulance_Reconciliation.exe"
 
 [Setup]
-AppId={{A9A51BA8-CC10-4D0B-9D0C-8D5B9D7F4A31}
-AppName={#AppName}
-AppVersion={#AppVersion}
+AppId={{B7B4F318-39E2-4C1B-A74C-9C47E4A10F51}
+AppName={#MyAppName}
+AppVersion={#MyAppVersion}
 DefaultDirName={autopf}\GFAC Ambulance Call Reconciliation
-DefaultGroupName={#AppName}
+DefaultGroupName=GFAC Ambulance Call Reconciliation
 OutputDir=installer_output
 OutputBaseFilename=GFAC_Ambulance_Reconciliation_Setup
-SetupIconFile=assets\gfac_app.ico
-ArchitecturesInstallIn64BitMode=x64
-PrivilegesRequired=admin
 Compression=lzma2
 SolidCompression=yes
-WizardStyle=modern
-UninstallDisplayIcon={app}\{#AppExe}
+ArchitecturesInstallIn64BitMode=x64
+PrivilegesRequired=admin
+SetupIconFile=assets\gfac_app.ico
+UninstallDisplayIcon={app}\{#MyAppExeName}
 
 [Tasks]
 Name: "desktopicon"; Description: "Create a desktop shortcut"; GroupDescription: "Additional shortcuts:"
 
 [Files]
-Source: "dist\GFAC_Ambulance_Reconciliation\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
+Source: "dist\GFAC_Ambulance_Reconciliation\*"; DestDir: "{app}"; Flags: recursesubdirs createallsubdirs ignoreversion
 
 [Icons]
-Name: "{group}\{#AppName}"; Filename: "{app}\{#AppExe}"
-Name: "{autodesktop}\{#AppName}"; Filename: "{app}\{#AppExe}"; Tasks: desktopicon
+Name: "{group}\GFAC Ambulance Call Reconciliation"; Filename: "{app}\{#MyAppExeName}"
+Name: "{autodesktop}\GFAC Ambulance Call Reconciliation"; Filename: "{app}\{#MyAppExeName}"; Tasks: desktopicon
 
 [Run]
-Filename: "{app}\{#AppExe}"; Description: "Launch {#AppName}"; Flags: postinstall nowait skipifsilent
+Filename: "{app}\{#MyAppExeName}"; Description: "Launch GFAC Ambulance Call Reconciliation"; Flags: postinstall nowait skipifsilent

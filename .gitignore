@@ -38,3 +38,7 @@ logs/
 *.log
 Thumbs.db
 .DS_Store
+
+# Bundled local AI runtime and model
+packaging/ollama/
+packaging/*.tmp

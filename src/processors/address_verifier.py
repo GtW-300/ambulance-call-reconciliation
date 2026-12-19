@@ -1,4 +1,4 @@
-﻿import re
+import re
 import geopandas as gpd
 from src.core.resource_paths import resource_path
 from pathlib import Path
