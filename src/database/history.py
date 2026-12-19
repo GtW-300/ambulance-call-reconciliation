@@ -1,12 +1,28 @@
-﻿import json
+﻿
+import json
 import sqlite3
 from pathlib import Path
 
 import pandas as pd
 
 
-DATABASE_DIRECTORY = Path.home() / "AppData" / "Local" / "AmbulanceCallReconciliation"
+DATABASE_DIRECTORY = (
+    Path.home()
+    / "AppData"
+    / "Local"
+    / "AmbulanceCallReconciliation"
+)
 DATABASE_FILE = DATABASE_DIRECTORY / "history.db"
+
+REQUIRED_COLUMNS = {
+    "Fnumber",
+    "Dispatch Date",
+    "Active Alert Address",
+    "Verified Municipality",
+    "Geographic Verification",
+    "Covering Agency",
+    "Ops Report Match",
+}
 
 
 def get_connection(database_path=None):
@@ -22,12 +38,10 @@ def get_connection(database_path=None):
 
 def initialize_database(database_path=None):
     """Create the historical database tables if they do not exist."""
-
     with get_connection(database_path) as connection:
         connection.executescript("""
             CREATE TABLE IF NOT EXISTS import_batches (
                 batch_id INTEGER PRIMARY KEY AUTOINCREMENT,
-                reporting_month TEXT NOT NULL,
                 source_hash TEXT NOT NULL UNIQUE,
                 imported_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
                 call_count INTEGER NOT NULL DEFAULT 0
@@ -39,12 +53,7 @@ def initialize_database(database_path=None):
                 source_row INTEGER NOT NULL,
                 fnumber TEXT,
                 dispatch_date TEXT,
-                address TEXT,
-                municipality TEXT,
-                geographic_status TEXT,
-                covering_agency TEXT,
-                ops_match_status TEXT,
-                original_record TEXT,
+                original_record TEXT NOT NULL,
                 FOREIGN KEY (batch_id)
                     REFERENCES import_batches(batch_id)
                     ON DELETE CASCADE,
@@ -54,45 +63,74 @@ def initialize_database(database_path=None):
             CREATE INDEX IF NOT EXISTS idx_calls_dispatch_date
                 ON calls(dispatch_date);
 
-            CREATE INDEX IF NOT EXISTS idx_calls_municipality
-                ON calls(municipality);
-
-            CREATE INDEX IF NOT EXISTS idx_batches_reporting_month
-                ON import_batches(reporting_month);
+            CREATE INDEX IF NOT EXISTS idx_calls_fnumber
+                ON calls(fnumber);
         """)
 
 
-def save_import(
-    calls: pd.DataFrame,
-    reporting_month: str,
-    source_hash: str,
-    database_path=None,
-) -> int:
-    """
-    Save a processed batch of calls.
-
-    Duplicate Fnumbers are retained because each source row receives
-    its own record. Reusing a source hash is rejected.
-    """
-
-    initialize_database(database_path)
-
-    required_columns = {
-        "Fnumber",
-        "Dispatch Date",
-        "Active Alert Address",
-        "Verified Municipality",
-        "Geographic Verification",
-        "Covering Agency",
-        "Ops Report Match",
-    }
-
-    missing = required_columns - set(calls.columns)
+def validate_calls(calls):
+    """Check that the processed calls contain required fields."""
+    missing = REQUIRED_COLUMNS - set(calls.columns)
 
     if missing:
         raise ValueError(
             f"Calls are missing database columns: {sorted(missing)}"
         )
+
+    if calls.empty:
+        raise ValueError("Cannot import an empty call dataset.")
+
+    dates = pd.to_datetime(calls["Dispatch Date"], errors="coerce")
+
+    if dates.isna().any():
+        raise ValueError(
+            "Every imported call must have a valid Dispatch Date."
+        )
+
+
+def _insert_calls(connection, calls, batch_id):
+    """Insert call records while preserving their complete source data."""
+    for source_row, (_, call) in enumerate(calls.iterrows(), start=1):
+        original_record = json.dumps(
+            call.to_dict(),
+            default=str,
+            ensure_ascii=False,
+        )
+
+        connection.execute(
+            """
+            INSERT INTO calls (
+                batch_id,
+                source_row,
+                fnumber,
+                dispatch_date,
+                original_record
+            )
+            VALUES (?, ?, ?, ?, ?)
+            """,
+            (
+                batch_id,
+                source_row,
+                str(call.get("Fnumber", "")),
+                str(call["Dispatch Date"]),
+                original_record,
+            ),
+        )
+
+
+def save_import(
+    calls: pd.DataFrame,
+    source_hash: str,
+    database_path=None,
+) -> int:
+    """
+    Save one complete three-file processing batch.
+
+    A batch may contain calls from multiple reporting months.
+    Every Call Log row is preserved, including duplicate Fnumbers.
+    """
+    validate_calls(calls)
+    initialize_database(database_path)
 
     with get_connection(database_path) as connection:
         existing = connection.execute(
@@ -101,80 +139,56 @@ def save_import(
         ).fetchone()
 
         if existing:
-            raise ValueError("This source file has already been imported.")
+            raise ValueError("This source file combination has already been imported.")
 
         cursor = connection.execute(
             """
-            INSERT INTO import_batches (
-                reporting_month,
-                source_hash,
-                call_count
-            )
-            VALUES (?, ?, ?)
+            INSERT INTO import_batches (source_hash, call_count)
+            VALUES (?, ?)
             """,
-            (reporting_month, source_hash, len(calls)),
+            (source_hash, len(calls)),
         )
 
         batch_id = cursor.lastrowid
-
-        for source_row, (_, call) in enumerate(calls.iterrows(), start=1):
-            original_record = json.dumps(
-                call.to_dict(),
-                default=str,
-                ensure_ascii=False,
-            )
-
-            connection.execute(
-                """
-                INSERT INTO calls (
-                    batch_id,
-                    source_row,
-                    fnumber,
-                    dispatch_date,
-                    address,
-                    municipality,
-                    geographic_status,
-                    covering_agency,
-                    ops_match_status,
-                    original_record
-                )
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                """,
-                (
-                    batch_id,
-                    source_row,
-                    call.get("Fnumber"),
-                    str(call.get("Dispatch Date", "")),
-                    call.get("Active Alert Address"),
-                    call.get("Verified Municipality"),
-                    call.get("Geographic Verification"),
-                    call.get("Covering Agency"),
-                    call.get("Ops Report Match"),
-                    original_record,
-                ),
-            )
+        _insert_calls(connection, calls, batch_id)
 
     return batch_id
 
 
 def get_historical_calls(database_path=None) -> pd.DataFrame:
-    """Retrieve all previously imported call records."""
+    """
+    Retrieve all saved calls using their original reporting column names.
 
+    Import metadata is included for audit purposes.
+    """
     initialize_database(database_path)
 
     with get_connection(database_path) as connection:
-        return pd.read_sql_query(
+        rows = connection.execute(
             """
             SELECT
-                c.*,
-                b.reporting_month,
+                c.original_record,
+                c.call_id,
+                b.batch_id,
+                b.source_hash,
                 b.imported_at
             FROM calls c
             JOIN import_batches b ON c.batch_id = b.batch_id
             ORDER BY c.dispatch_date, c.call_id
-            """,
-            connection,
-        )
+            """
+        ).fetchall()
+
+    records = []
+
+    for original_record, call_id, batch_id, source_hash, imported_at in rows:
+        record = json.loads(original_record)
+        record["_Database Call ID"] = call_id
+        record["_Import Batch ID"] = batch_id
+        record["_Source Hash"] = source_hash
+        record["_Imported At"] = imported_at
+        records.append(record)
+
+    return pd.DataFrame(records)
 
 
 def replace_reporting_month(
@@ -184,95 +198,62 @@ def replace_reporting_month(
     database_path=None,
 ) -> int:
     """
-    Replace all imported batches for one reporting month.
+    Replace calls for one calendar month without affecting other months.
 
-    The replacement is transactional. Other reporting months remain
-    untouched. Duplicate Fnumbers within the replacement are retained.
+    The replacement is transactional. Calls belonging to other months
+    remain in the database, even if they came from the same import batch.
     """
+    validate_calls(calls)
+
+    dates = pd.to_datetime(calls["Dispatch Date"], errors="coerce")
+    call_months = dates.dt.to_period("M").astype(str)
+
+    if not call_months.eq(reporting_month).all():
+        raise ValueError(
+            "Replacement data must contain calls from the specified month only."
+        )
 
     initialize_database(database_path)
 
     with get_connection(database_path) as connection:
-        connection.execute(
-            "DELETE FROM import_batches WHERE reporting_month = ?",
-            (reporting_month,),
-        )
-
         existing = connection.execute(
             "SELECT batch_id FROM import_batches WHERE source_hash = ?",
             (source_hash,),
         ).fetchone()
 
         if existing:
-            raise ValueError("This source file has already been imported.")
+            raise ValueError("This source file combination has already been imported.")
 
-        # Save the replacement using the existing transaction.
+        # Remove only calls from the month being corrected.
+        connection.execute(
+            """
+            DELETE FROM calls
+            WHERE substr(dispatch_date, 1, 7) = ?
+            """,
+            (reporting_month,),
+        )
+
+        # Remove import batches that no longer contain any calls.
+        connection.execute(
+            """
+            DELETE FROM import_batches
+            WHERE NOT EXISTS (
+                SELECT 1
+                FROM calls
+                WHERE calls.batch_id = import_batches.batch_id
+            )
+            """
+        )
+
         cursor = connection.execute(
             """
-            INSERT INTO import_batches (
-                reporting_month,
-                source_hash,
-                call_count
-            )
-            VALUES (?, ?, ?)
+            INSERT INTO import_batches (source_hash, call_count)
+            VALUES (?, ?)
             """,
-            (reporting_month, source_hash, len(calls)),
+            (source_hash, len(calls)),
         )
 
         batch_id = cursor.lastrowid
-
-        required_columns = {
-            "Fnumber",
-            "Dispatch Date",
-            "Active Alert Address",
-            "Verified Municipality",
-            "Geographic Verification",
-            "Covering Agency",
-            "Ops Report Match",
-        }
-
-        missing = required_columns - set(calls.columns)
-
-        if missing:
-            raise ValueError(
-                f"Calls are missing database columns: {sorted(missing)}"
-            )
-
-        for source_row, (_, call) in enumerate(calls.iterrows(), start=1):
-            original_record = json.dumps(
-                call.to_dict(),
-                default=str,
-                ensure_ascii=False,
-            )
-
-            connection.execute(
-                """
-                INSERT INTO calls (
-                    batch_id,
-                    source_row,
-                    fnumber,
-                    dispatch_date,
-                    address,
-                    municipality,
-                    geographic_status,
-                    covering_agency,
-                    ops_match_status,
-                    original_record
-                )
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                """,
-                (
-                    batch_id,
-                    source_row,
-                    call.get("Fnumber"),
-                    str(call.get("Dispatch Date", "")),
-                    call.get("Active Alert Address"),
-                    call.get("Verified Municipality"),
-                    call.get("Geographic Verification"),
-                    call.get("Covering Agency"),
-                    call.get("Ops Report Match"),
-                    original_record,
-                ),
-            )
+        _insert_calls(connection, calls, batch_id)
 
     return batch_id

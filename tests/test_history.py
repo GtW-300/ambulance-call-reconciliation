@@ -1,3 +1,4 @@
+
 import pandas as pd
 import pytest
 
@@ -43,53 +44,112 @@ def test_initialize_database(tmp_path):
 def test_save_and_retrieve_calls(tmp_path):
     database = tmp_path / "test.db"
 
-    save_import(
-        sample_calls(),
+    save_import(sample_calls(), "hash-january", database)
+
+    history = get_historical_calls(database)
+
+    assert len(history) == 2
+    assert history["Fnumber"].tolist() == ["1001", "1001"]
+    assert history["Verified Municipality"].tolist() == [
+        "West Chester",
+        "West Chester",
+    ]
+
+
+def test_duplicate_import_is_rejected(tmp_path):
+    database = tmp_path / "test.db"
+
+    save_import(sample_calls(), "same-hash", database)
+
+    with pytest.raises(ValueError):
+        save_import(sample_calls(), "same-hash", database)
+
+
+def test_duplicate_fnumbers_are_preserved(tmp_path):
+    database = tmp_path / "test.db"
+
+    save_import(sample_calls(), "duplicate-test", database)
+
+    history = get_historical_calls(database)
+
+    assert history["Fnumber"].value_counts()["1001"] == 2
+
+
+def test_one_import_can_contain_multiple_months(tmp_path):
+    database = tmp_path / "test.db"
+
+    calls = sample_calls()
+    february = calls.iloc[:1].copy()
+    february["Fnumber"] = "2001"
+    february["Dispatch Date"] = "2026-02-10"
+
+    combined = pd.concat([calls, february], ignore_index=True)
+
+    save_import(combined, "multi-month-hash", database)
+
+    history = get_historical_calls(database)
+
+    months = pd.to_datetime(history["Dispatch Date"]).dt.strftime("%Y-%m")
+
+    assert months.value_counts().to_dict() == {
+        "2026-01": 2,
+        "2026-02": 1,
+    }
+
+
+def test_replace_month_preserves_other_months(tmp_path):
+    database = tmp_path / "test.db"
+
+    january = sample_calls()
+
+    february = january.iloc[:1].copy()
+    february["Fnumber"] = "2001"
+    february["Dispatch Date"] = "2026-02-10"
+
+    combined = pd.concat([january, february], ignore_index=True)
+
+    save_import(combined, "original-batch", database)
+
+    corrected_january = january.iloc[:1].copy()
+
+    replace_reporting_month(
+        corrected_january,
         "2026-01",
-        "hash-january",
+        "corrected-january",
         database,
     )
 
     history = get_historical_calls(database)
 
     assert len(history) == 2
-    assert history["fnumber"].tolist() == ["1001", "1001"]
+    assert set(history["Fnumber"]) == {"1001", "2001"}
+
+    months = pd.to_datetime(history["Dispatch Date"]).dt.strftime("%Y-%m")
+
+    assert months.value_counts().to_dict() == {
+        "2026-01": 1,
+        "2026-02": 1,
+    }
 
 
-def test_duplicate_import_is_rejected(tmp_path):
+def test_replacement_rejects_wrong_month(tmp_path):
     database = tmp_path / "test.db"
-
-    save_import(sample_calls(), "2026-01", "same-hash", database)
 
     with pytest.raises(ValueError):
-        save_import(sample_calls(), "2026-01", "same-hash", database)
+        replace_reporting_month(
+            sample_calls(),
+            "2026-02",
+            "wrong-month-hash",
+            database,
+        )
 
 
-def test_replace_reporting_month(tmp_path):
+def test_invalid_dates_are_rejected(tmp_path):
     database = tmp_path / "test.db"
 
-    save_import(sample_calls(), "2026-01", "original-hash", database)
+    calls = sample_calls()
+    calls.loc[0, "Dispatch Date"] = "not-a-date"
 
-    corrected_calls = sample_calls().iloc[:1].copy()
-
-    replace_reporting_month(
-        corrected_calls,
-        "2026-01",
-        "corrected-hash",
-        database,
-    )
-
-    history = get_historical_calls(database)
-
-    assert len(history) == 1
-    assert history.iloc[0]["fnumber"] == "1001"
-
-
-def test_duplicate_fnumbers_are_preserved(tmp_path):
-    database = tmp_path / "test.db"
-
-    save_import(sample_calls(), "2026-01", "duplicate-test", database)
-
-    history = get_historical_calls(database)
-
-    assert history["fnumber"].value_counts()["1001"] == 2
+    with pytest.warns(UserWarning):
+        with pytest.raises(ValueError):
+            save_import(calls, "invalid-date-hash", database)
