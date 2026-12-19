@@ -131,7 +131,7 @@ def reconcile_records(
         ~active_alert["_match_fnumber"].isin(call_fnumbers)
     ].copy()
 
-    unmatched_alert.drop(columns=["_match_fnumber"], inplace=True)
+    unmatched_alert = unmatched_alert.drop(columns=["_match_fnumber"])
 
     # Return duplicate source records separately for review.
     duplicate_call_log = call_log[
@@ -159,3 +159,4 @@ def reconcile_records(
         "duplicate_active_alert": duplicate_active_alert,
         "duplicate_ops_report": duplicate_ops_report,
     }
+

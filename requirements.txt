@@ -1,0 +1,8 @@
+﻿pandas
+openpyxl
+xlrd
+geopandas
+shapely
+customtkinter
+ollama
+pytest
