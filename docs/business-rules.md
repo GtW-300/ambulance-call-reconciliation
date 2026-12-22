@@ -16,8 +16,12 @@ The Ops Report supplements a record only when the F26 appears exactly once in ea
 |---|---|
 | Missing Active Alert F26 | Record kept and flagged; no Ops data |
 | Duplicate Active Alert F26 | Every row kept and flagged; no Ops data |
-| Duplicate Ops F26 | Flagged; no Ops data |
+| Duplicate Ops F26 | Every entry kept and flagged; no Ops data; each entry counts as a call |
 | Ops record with no Active Alert match | Listed as an exception, never as an incident |
+
+## Call Counts
+
+Two patients in one accident are two calls. Each has its own Ops Report entry with the same F26, so an Active Alert record counts once for each matching Ops entry, and at least once. If the F26 repeats in Active Alert, each of those rows counts once instead. `Call Count` shows the number used in the municipality totals.
 
 ## Dispatch Dates
 
@@ -42,7 +46,9 @@ Records outside the approved municipalities or the available county boundaries k
 
 ## Import History
 
-Each import saves every record with all its fields. The same three files cannot be imported twice. Files that differ in any way count as a new import, and the application does not detect incidents already saved from an earlier import, so importing overlapping files counts those incidents more than once in the totals.
+Each import saves every record with all its fields. The same three files cannot be imported twice. When files overlap an earlier import, the newest import replaces the earlier copy of each call, so it is not counted twice. The replaced copy stays in the database, marked with the import that replaced it, and is left out of totals.
+
+Copies are matched by exact F26. If either copy has no F26, the received text and address must both match. Entries within one import never replace each other. A call that the newer files do not contain keeps its earlier record.
 
 ## Chadds Ford, Pennsylvania — Manual Verification Exception
 

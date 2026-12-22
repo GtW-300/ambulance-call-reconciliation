@@ -13,7 +13,7 @@ def generate_municipality_summary(
     Generate monthly and year-to-date municipality statistics.
 
     Only geographically verified calls in approved municipalities
-    contribute to official totals.
+    contribute to official totals. Call Count is the number of patients.
 
     Historical calls can be supplied from the local database.
     YTD totals reset at the beginning of each calendar year.
@@ -68,6 +68,12 @@ def generate_municipality_summary(
 
     current["Reporting Year"] = current["Dispatch Date"].dt.year
 
+    # Records saved before Call Count existed count once.
+    if "Call Count" not in current.columns:
+        current["Call Count"] = 1
+
+    current["Call Count"] = current["Call Count"].fillna(1).astype(int)
+
     verified = current[
         (current["Geographic Verification"] == "VERIFIED")
         & (current["Verified Municipality"].isin(municipalities))
@@ -83,13 +89,13 @@ def generate_municipality_summary(
             "YTD Calls",
         ])
 
-    monthly_totals = verified.groupby("Reporting Month").size()
+    monthly_totals = verified.groupby("Reporting Month")["Call Count"].sum()
 
     municipality_monthly = (
         verified.groupby(
             ["Verified Municipality", "Reporting Month", "Reporting Year"]
-        )
-        .size()
+        )["Call Count"]
+        .sum()
         .rename("Monthly Calls")
     )
 
@@ -102,6 +108,7 @@ def generate_municipality_summary(
                 .str.strip()
                 .ne("")
             )
+            * verified["Call Count"]
         )
         .groupby(
             ["Verified Municipality", "Reporting Month", "Reporting Year"]

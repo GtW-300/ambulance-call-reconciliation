@@ -295,3 +295,29 @@ def test_date_recovery_approved_value_is_used(
     history = get_historical_calls(tmp_path / "history.db")
     assert history.iloc[0]["Dispatch Date"] == "2026-01-15"
     assert history.iloc[0]["Original Dispatch Date"] == "unknown date"
+
+
+def test_overlapping_import_is_not_counted_twice(
+    tmp_path, mock_gis, source_data
+):
+    boundaries, addresses = mock_gis
+    call_log, active_alert, ops_report, source_files = source_data
+    two_patients = pd.concat([ops_report] * 2, ignore_index=True)
+    results = []
+
+    for ops in (ops_report, two_patients):
+        source_files["ops_report"].write_text(str(len(ops)), encoding="utf-8")
+        results.append(process_import(
+            call_log=call_log,
+            active_alert=active_alert,
+            ops_report=ops,
+            source_files=source_files,
+            output_path=tmp_path / "report.xlsx",
+            database_path=tmp_path / "history.db",
+            boundaries=boundaries,
+            address_reference=addresses,
+        ))
+
+    assert [r["replaced_count"] for r in results] == [0, 1]
+    # The newer import has two patients, and the older copy no longer counts.
+    assert [r["summary"]["YTD Calls"].iloc[-1] for r in results] == [1, 2]

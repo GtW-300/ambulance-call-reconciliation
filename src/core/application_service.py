@@ -8,6 +8,7 @@ from src.core.pipeline import process_ambulance_records
 from src.core.date_recovery import analyze_dispatch_dates, _validate_ai_date
 from src.core.source_dates import is_blank
 from src.database.history import (
+    find_replaced_calls,
     get_historical_calls,
     save_import,
     has_imported_source,
@@ -179,6 +180,13 @@ def process_import(
             calls.loc[target, "Date Recovery Status"] = "MANUALLY CORRECTED"
 
     historical_calls = get_historical_calls(database_path)
+    replaced_count = 0
+
+    # The newest import replaces earlier copies so no call counts twice.
+    if not historical_calls.empty:
+        replaced = find_replaced_calls(historical_calls, calls)
+        replaced_count = int(replaced.sum())
+        historical_calls = historical_calls[~replaced]
 
     summary = generate_municipality_summary(
         calls=calls,
@@ -211,6 +219,7 @@ def process_import(
         "exception_records": exception_records,
         "report_path": report_path,
         "batch_id": batch_id,
+        "replaced_count": replaced_count,
         "source_hash": source_hash,
         "date_review_records": date_review_records,
     }

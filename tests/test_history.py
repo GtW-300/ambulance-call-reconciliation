@@ -206,3 +206,66 @@ def test_date_audit_fields_survive_history_round_trip(tmp_path):
     )
     assert history.loc[1, "Date Recovery Status"] == "MANUALLY CORRECTED"
 
+
+
+def make_import(*rows):
+    calls = pd.concat([sample_calls().iloc[:1]] * len(rows), ignore_index=True)
+    calls["Fnumber"] = [row[0] for row in rows]
+    calls["Original Active Alert Received"] = [row[1] for row in rows]
+    calls["Active Alert Address"] = [row[2] for row in rows]
+    return calls
+
+
+def test_newer_import_replaces_older_copies_only(tmp_path):
+    import sqlite3
+
+    database = tmp_path / "test.db"
+    save_import(make_import(
+        ("F1", "r1", "old"), ("F1", "r2", "old"), ("F2", "r3", "only old"),
+    ), "first", database)
+    # Both entries sharing F1 in the newer import must stay.
+    save_import(make_import(
+        ("F1", "r1", "new"), ("F1", "r2", "new"), ("01", "r4", "new"),
+    ), "second", database)
+
+    history = get_historical_calls(database)
+    assert sorted(history["Active Alert Address"]) == [
+        "new", "new", "new", "only old",
+    ]
+
+    connection = sqlite3.connect(database)
+    marks = connection.execute(
+        "SELECT replaced_by_batch FROM calls ORDER BY call_id"
+    ).fetchall()
+    connection.close()
+    assert [mark[0] for mark in marks] == [2, 2, None, None, None, None]
+
+
+@pytest.mark.parametrize(("old", "new", "kept"), [
+    (("", "r1", "A"), ("", "r1", "A"), 1),
+    (("", "r1", "A"), ("F1", "r1", "A"), 1),
+    (("F1", "r1", "A"), ("", "r1", "A"), 1),
+    (("F1", "r1", "A"), ("F2", "r1", "A"), 2),
+    (("", "r1", "A"), ("", "r1", "B"), 2),
+    (("", "", "A"), ("", "", "A"), 2),
+    (("0101", "r1", "A"), ("101", "r2", "A"), 2),
+])
+def test_calls_without_f26_need_received_and_address(tmp_path, old, new, kept):
+    database = tmp_path / "test.db"
+    save_import(make_import(old), "first", database)
+    save_import(make_import(new), "second", database)
+
+    assert len(get_historical_calls(database)) == kept
+
+
+def test_existing_database_is_upgraded(tmp_path):
+    import sqlite3
+
+    database = tmp_path / "old.db"
+    save_import(sample_calls(), "first", database)
+    connection = sqlite3.connect(database)
+    connection.execute("ALTER TABLE calls DROP COLUMN replaced_by_batch")
+    connection.commit()
+    connection.close()
+
+    assert len(get_historical_calls(database)) == 2

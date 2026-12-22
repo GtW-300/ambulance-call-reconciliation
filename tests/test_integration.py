@@ -126,8 +126,9 @@ def test_dates_sources_and_rows(imported):
 def test_official_totals_exclude_pending_and_unverified(imported):
     summary = imported[0]["summary"]
 
-    # Nine rows, less one with no date and one outside the county.
-    assert summary["Monthly Calls"].sum() == 7
+    # Nine rows, less one with no date and one outside the county,
+    # plus the second patient on F26 00105.
+    assert summary["Monthly Calls"].sum() == 8
 
 
 def test_report_shows_every_record_and_exception(imported):

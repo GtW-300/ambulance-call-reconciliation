@@ -96,6 +96,12 @@ def reconcile_records(
         )
         row["Covering Agency"] = ""
 
+        # Each Ops entry is one patient, and each patient counts as a call.
+        # Repeated Active Alert rows are already counted one by one.
+        row["Call Count"] = (
+            1 if alert_duplicate else max(1, int(ops_counts.get(f26, 0)))
+        )
+
         row["Active Alert Address"] = source.get(alert_address, "")
         row["Active Alert Latitude"] = source.get(alert_latitude)
         row["Active Alert Longitude"] = source.get(alert_longitude)

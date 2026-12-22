@@ -255,3 +255,20 @@ def test_invalid_dispatch_date_stops_official_reporting():
 
     with pytest.raises(ValueError, match="invalid Dispatch Date"):
         generate_municipality_summary(calls)
+
+
+def test_two_patients_count_as_two_calls():
+    calls = make_calls()
+    calls["Call Count"] = [1, 2, 1, None, 5]
+
+    summary = generate_municipality_summary(calls)
+    row = summary[
+        (summary["Municipality"] == "West Goshen")
+        & (summary["Reporting Month"] == "2026-01")
+    ].iloc[0]
+
+    assert row["Monthly Calls"] == 3
+    assert row["Covering Calls"] == 2
+    assert row["Percentage of Verified Calls"] == 75
+    # The unverified record's count of 5 stays out of the totals.
+    assert summary["Monthly Calls"].sum() == 5

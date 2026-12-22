@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pandas as pd
 
-from src.core.source_dates import pending_date_review
+from src.core.source_dates import is_blank, pending_date_review
 
 
 DATABASE_DIRECTORY = (
@@ -38,6 +38,53 @@ def get_connection(database_path=None):
     return connection
 
 
+def find_replaced_calls(history, calls):
+    """
+    Mark saved calls that the calls being imported replace.
+
+    A call is the same when its F26 matches exactly. If either copy has no
+    F26, the received text and address must both match instead. Calls are only
+    compared with earlier imports, so repeats within one file are all kept.
+    """
+    def f26(call):
+        value = call.get("Fnumber")
+        return "" if is_blank(value) else str(value).strip()
+
+    def alert_details(call):
+        details = (
+            call.get("Original Active Alert Received"),
+            call.get("Active Alert Address"),
+        )
+        if any(is_blank(value) for value in details):
+            return None
+        return tuple(str(value).strip() for value in details)
+
+    numbers = set()
+    details_by_f26 = {}
+
+    for call in calls.to_dict("records"):
+        numbers.add(f26(call))
+        details_by_f26.setdefault(alert_details(call), set()).add(f26(call))
+
+    numbers.discard("")
+    details_by_f26.pop(None, None)
+
+    def is_replaced(call):
+        number = f26(call)
+
+        if number and number in numbers:
+            return True
+
+        matches = details_by_f26.get(alert_details(call), set())
+        return bool(matches) if not number else "" in matches
+
+    return pd.Series(
+        [is_replaced(call) for call in history.to_dict("records")],
+        index=history.index,
+        dtype=bool,
+    )
+
+
 def initialize_database(database_path=None):
     """Create the historical database tables if they do not exist."""
     with get_connection(database_path) as connection:
@@ -68,6 +115,15 @@ def initialize_database(database_path=None):
             CREATE INDEX IF NOT EXISTS idx_calls_fnumber
                 ON calls(fnumber);
         """)
+
+        columns = {
+            row[1] for row in connection.execute("PRAGMA table_info(calls)")
+        }
+
+        if "replaced_by_batch" not in columns:
+            connection.execute(
+                "ALTER TABLE calls ADD COLUMN replaced_by_batch INTEGER"
+            )
 
 
 def validate_calls(calls):
@@ -132,9 +188,17 @@ def save_import(
     A batch may contain calls from multiple reporting months.
     Every reconciled Active Alert master record is preserved, including
     duplicate Fnumbers, records awaiting date review, and all audit fields.
+
+    Earlier copies of the same calls are marked as replaced, not deleted.
     """
     validate_calls(calls)
-    initialize_database(database_path)
+    history = get_historical_calls(database_path)
+    replaced_ids = (
+        [] if history.empty
+        else history.loc[
+            find_replaced_calls(history, calls), "_Database Call ID"
+        ].tolist()
+    )
 
     with get_connection(database_path) as connection:
         existing = connection.execute(
@@ -156,6 +220,10 @@ def save_import(
         )
 
         batch_id = cursor.lastrowid
+        connection.executemany(
+            "UPDATE calls SET replaced_by_batch = ? WHERE call_id = ?",
+            [(batch_id, int(call_id)) for call_id in replaced_ids],
+        )
         _insert_calls(connection, calls, batch_id)
 
     return batch_id
@@ -163,7 +231,9 @@ def save_import(
 
 def get_historical_calls(database_path=None) -> pd.DataFrame:
     """
-    Retrieve all saved calls using their original reporting column names.
+    Retrieve current saved calls using their original reporting column names.
+
+    Calls replaced by a later import stay in the database but are left out.
 
     Import metadata is included for audit purposes.
     """
@@ -180,6 +250,7 @@ def get_historical_calls(database_path=None) -> pd.DataFrame:
                 b.imported_at
             FROM calls c
             JOIN import_batches b ON c.batch_id = b.batch_id
+            WHERE c.replaced_by_batch IS NULL
             ORDER BY c.dispatch_date, c.call_id
             """
         ).fetchall()

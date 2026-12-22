@@ -362,3 +362,25 @@ def test_source_rows_are_stable_for_blank_and_duplicate_f26():
     assert calls["Active Alert Address"].tolist() == ["A", "B", "C", "D"]
     assert result["duplicate_active_alert"]["Source Row"].tolist() == [2, 4]
     assert result["unmatched_active_alert"]["Source Row"].tolist() == [3, 5]
+
+
+def test_each_ops_patient_entry_counts_as_a_call():
+    calls = reconcile_records(
+        make_call_log(),
+        make_active_alert([
+            alert_row("00101", "2026-02-09"),
+            alert_row("00102", "2026-02-09"),
+            alert_row("00103", "2026-02-09"),
+            alert_row("", "2026-02-09"),
+            alert_row("00104", "2026-02-09"),
+            alert_row("00104", "2026-02-09"),
+        ]),
+        make_ops_report([
+            ("00102", "", None), ("00102", "", None),
+            ("00103", "", None),
+            ("", "", None), ("", "", None),
+            ("00104", "", None), ("00104", "", None),
+        ]),
+    )["reconciled_calls"]
+
+    assert calls["Call Count"].tolist() == [1, 2, 1, 1, 1, 1]

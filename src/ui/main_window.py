@@ -543,6 +543,11 @@ class AmbulanceReconciliationApp(ctk.CTk):
         messagebox.showinfo(
             "Processing Complete",
             "Your reconciliation report was generated successfully.\n\n"
+            + (
+                f"{result['replaced_count']} call(s) from earlier imports "
+                "were replaced by this import.\n\n"
+                if result["replaced_count"] else ""
+            ) +
             f"Report:\n{self.last_report_path}",
         )
 
