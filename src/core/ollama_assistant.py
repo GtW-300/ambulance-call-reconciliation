@@ -1,6 +1,8 @@
 ﻿import json
+import os
 import re
 from pathlib import Path
+from urllib.parse import urlsplit
 
 import ollama
 
@@ -14,6 +16,24 @@ def load_ai_settings():
         settings = json.load(file)
 
     return settings.get("ai", {})
+
+
+def get_local_client():
+    """
+    Return an Ollama client that can only reach this computer.
+
+    OLLAMA_HOST may name a remote server and proxies may be configured, so
+    both are overridden: incident data must never leave the machine.
+    """
+    host = os.environ.get("OLLAMA_HOST", "")
+
+    if "://" not in host:
+        host = f"http://{host}"
+
+    if urlsplit(host).hostname not in {"127.0.0.1", "localhost", "::1"}:
+        host = "http://127.0.0.1:11434"
+
+    return ollama.Client(host=host, timeout=120, trust_env=False)
 
 
 def extract_house_number(address):
@@ -64,7 +84,7 @@ def suggest_address_matches(address, candidates, client=None):
     model = ai_settings.get("model", "llama3.2:3b")
 
     if client is None:
-        client = ollama
+        client = get_local_client()
 
     prompt = {
         "address_to_check": address,

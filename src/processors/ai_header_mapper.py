@@ -1,8 +1,6 @@
 ﻿import json
 
-import ollama
-
-from src.core.ollama_assistant import load_ai_settings
+from src.core.ollama_assistant import get_local_client, load_ai_settings
 
 
 PROTECTED_FIELDS = {
@@ -36,7 +34,7 @@ def suggest_header_mapping(headers, canonical_fields, source, client=None):
         return {"suggestions": [], "status": "AI DISABLED"}
 
     if client is None:
-        client = ollama
+        client = get_local_client()
 
     model = ai_settings.get("model", "llama3.2:3b")
 
