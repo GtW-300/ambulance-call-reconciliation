@@ -61,7 +61,7 @@ An import stops with the missing file's name if one is absent. AI requests go on
 Operational records, local databases, generated reports, GIS datasets, and local model files are excluded from the public repository. Processing is designed to run locally without cloud AI services. Use synthetic data for development and demonstrations.
 
 ## Project Status
-Version 0.2.0 | Windows desktop | Offline-first architecture
+Version 1.1.0 | Windows desktop | Offline-first architecture
 
 ## License
 No open-source license has been assigned. All rights remain with the project owner.
