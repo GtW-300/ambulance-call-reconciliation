@@ -14,12 +14,19 @@ class FakeOllama:
         )
 
 
+def test_ai_answers_outside_the_list_are_rejected():
+    for answer in ("999 FAKE ROAD", "NONE"):
+        result = suggest_address_matches(
+            "123 Main Street",
+            ["123 MAIN ST"],
+            client=FakeOllama({"best_match": answer, "reason": ""}),
+        )
+        assert result["suggestions"] == []
+
+
 def test_ai_only_returns_supplied_candidates():
     fake = FakeOllama({
-        "suggestions": [
-            "123 MAIN ST",
-            "999 FAKE ROAD"
-        ],
+        "best_match": "123 MAIN ST",
         "reason": "Possible formatting difference."
     })
 

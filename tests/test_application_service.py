@@ -321,3 +321,38 @@ def test_overlapping_import_is_not_counted_twice(
     assert [r["replaced_count"] for r in results] == [0, 1]
     # The newer import has two patients, and the older copy no longer counts.
     assert [r["summary"]["YTD Calls"].iloc[-1] for r in results] == [1, 2]
+
+
+@pytest.mark.parametrize("decision", [{2: "West Goshen"}, {}, None])
+def test_location_review_controls_the_total(
+    tmp_path, mock_gis, source_data, monkeypatch, decision
+):
+    from src.core.application_service import DateReviewCancelled
+
+    monkeypatch.setattr(
+        "src.core.ollama_assistant.load_ai_settings",
+        lambda: {"enabled": False},
+    )
+    boundaries, addresses = mock_gis
+    call_log, active_alert, ops_report, source_files = source_data
+    active_alert = active_alert.assign(lat="", lon="", address="123 Mian St")
+
+    def run():
+        return process_import(
+            call_log=call_log,
+            active_alert=active_alert,
+            ops_report=ops_report,
+            source_files=source_files,
+            output_path=tmp_path / "report.xlsx",
+            database_path=tmp_path / "history.db",
+            boundaries=boundaries,
+            address_reference=addresses,
+            location_review_callback=lambda records: decision,
+        )
+
+    if decision is None:
+        with pytest.raises(DateReviewCancelled):
+            run()
+        assert not (tmp_path / "report.xlsx").exists()
+    else:
+        assert run()["summary"]["Monthly Calls"].sum() == len(decision)

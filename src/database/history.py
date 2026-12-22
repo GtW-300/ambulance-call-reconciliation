@@ -1,6 +1,7 @@
 
 import json
 import sqlite3
+from contextlib import contextmanager
 from pathlib import Path
 
 import pandas as pd
@@ -27,15 +28,21 @@ REQUIRED_COLUMNS = {
 }
 
 
+@contextmanager
 def get_connection(database_path=None):
-    """Open a SQLite connection and enable foreign keys."""
+    """Open a connection, commit or roll back the work, and always close it."""
     path = Path(database_path) if database_path else DATABASE_FILE
     path.parent.mkdir(parents=True, exist_ok=True)
 
     connection = sqlite3.connect(path)
-    connection.execute("PRAGMA foreign_keys = ON")
 
-    return connection
+    try:
+        connection.execute("PRAGMA foreign_keys = ON")
+
+        with connection:
+            yield connection
+    finally:
+        connection.close()
 
 
 def find_replaced_calls(history, calls):

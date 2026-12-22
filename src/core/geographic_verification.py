@@ -14,6 +14,8 @@ from src.processors.address_verifier import (
 )
 
 
+LOCATION_UNKNOWN = "MANUAL REVIEW - LOCATION UNKNOWN"
+
 # About 30 feet. A small coordinate error could cross the line here.
 NEAR_LINE_METERS = 10
 
@@ -142,7 +144,7 @@ def verify_call_geography(
             final_status = coordinate_status
 
         else:
-            final_status = "MANUAL REVIEW - LOCATION UNKNOWN"
+            final_status = LOCATION_UNKNOWN
 
         sources.append(source)
         notes.append(note)

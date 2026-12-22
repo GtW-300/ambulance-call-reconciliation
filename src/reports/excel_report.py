@@ -31,6 +31,7 @@ MASTER_COLUMNS = [
     "Verified Municipality",
     "Municipality Source",
     "Location Review Note",
+    "AI Suggested Address",
     "Coordinate Verification",
     "Address Verification",
     "Geographic Verification",

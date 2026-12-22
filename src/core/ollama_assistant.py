@@ -42,7 +42,18 @@ def extract_house_number(address):
     return match.group(1).upper() if match else None
 
 
-def suggest_address_matches(address, candidates, client=None):
+NO_MATCH = "NONE"
+
+ADDRESS_INSTRUCTIONS = (
+    "An address was typed with a possible spelling mistake. Choose the one "
+    "address in the list that it was meant to be. Allow for misspelled, "
+    "missing, or abbreviated words. The city is a postal city and may differ "
+    f"from the town in the list. If no street name is close, answer {NO_MATCH}. "
+    "Give the reason in one short sentence."
+)
+
+
+def suggest_address_matches(address, candidates, client=None, city=""):
     """
     Return AI suggestions from supplied candidates.
 
@@ -86,62 +97,39 @@ def suggest_address_matches(address, candidates, client=None):
     if client is None:
         client = get_local_client()
 
-    prompt = {
-        "address_to_check": address,
-        "allowed_candidates": candidates,
-        "instructions": [
-            "Compare the address to the supplied candidates.",
-            "Only identify plausible matches.",
-            "A similar street name does not automatically mean a match.",
-            "Do not invent or modify addresses.",
-            "Do not infer or assign a municipality.",
-            "Return only exact candidate strings from the supplied list.",
-            "If none is plausible, return an empty suggestions list."
-        ],
-        "required_response": {
-            "suggestions": ["exact candidate string"],
-            "reason": "brief explanation"
-        }
+    # Limiting the answer to the list stops the model from inventing one.
+    schema = {
+        "type": "object",
+        "properties": {
+            "reason": {"type": "string"},
+            "best_match": {"type": "string", "enum": [*candidates, NO_MATCH]},
+        },
+        "required": ["reason", "best_match"],
     }
+    listing = "\n".join(f"- {candidate}" for candidate in candidates)
 
     try:
         response = client.chat(
             model=model,
             messages=[
-                {
-                    "role": "system",
-                    "content": (
-                        "You are a cautious address comparison assistant. "
-                        "Return valid JSON only. If uncertain, return no matches."
-                    )
-                },
+                {"role": "system", "content": ADDRESS_INSTRUCTIONS},
                 {
                     "role": "user",
-                    "content": json.dumps(prompt)
-                }
+                    "content": (
+                        f"Address: {address}\nCity: {city or 'not given'}\n"
+                        f"List:\n{listing}"
+                    ),
+                },
             ],
-            format="json",
-            options={"temperature": 0}
+            format=schema,
+            options={"temperature": 0},
         )
-
         result = json.loads(response.message.content)
-
-        if not isinstance(result, dict):
-            raise ValueError("AI response must be a JSON object.")
-
-        proposed = result.get("suggestions", [])
-
-        if not isinstance(proposed, list):
-            raise ValueError("AI suggestions must be a list.")
-
-        approved = [
-            item for item in proposed
-            if isinstance(item, str) and item in candidates
-        ]
+        best = result["best_match"]
 
         return {
-            "suggestions": approved,
-            "reason": str(result.get("reason", "")),
+            "suggestions": [best] if best in candidates else [],
+            "reason": str(result.get("reason", ""))[:500],
             "status": "AI SUGGESTION - MANUAL REVIEW"
         }
 

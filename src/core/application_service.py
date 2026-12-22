@@ -6,7 +6,13 @@ import pandas as pd
 
 from src.core.pipeline import process_ambulance_records
 from src.core.date_recovery import analyze_dispatch_dates, _validate_ai_date
+from src.core.location_review import (
+    apply_location_review,
+    build_location_review,
+)
+from src.core.municipality_verifier import load_municipality_boundaries
 from src.core.source_dates import is_blank
+from src.processors.address_verifier import load_address_reference
 from src.database.history import (
     find_replaced_calls,
     get_historical_calls,
@@ -22,7 +28,7 @@ from src.reports.excel_report import generate_excel_report
 
 
 class DateReviewCancelled(Exception):
-    """Raised when the user cancels date recovery review."""
+    """Raised when the user cancels the date or location review."""
 
 
 REQUIRED_SOURCE_FILES = {
@@ -73,6 +79,7 @@ def process_import(
     boundaries: gpd.GeoDataFrame | None = None,
     address_reference: gpd.GeoDataFrame | None = None,
     date_review_callback=None,
+    location_review_callback=None,
 ) -> dict:
     """
     Process one three-file import.
@@ -84,6 +91,9 @@ def process_import(
     Any remaining missing or invalid master dates require human review.
     The reviewer may leave a date blank. That record is still reported and
     saved, stays flagged for review, and is excluded from official totals.
+
+    Calls that neither coordinates nor address can place go to
+    location_review_callback, which returns municipalities by Source Row.
     """
 
     source_hash = calculate_source_hash(source_files)
@@ -93,6 +103,12 @@ def process_import(
             "These three source files have already been imported. "
             "No new report was generated."
         )
+
+    if boundaries is None:
+        boundaries = load_municipality_boundaries()
+
+    if address_reference is None:
+        address_reference = load_address_reference()
 
     # Reconcile first. This establishes the master records and applies
     # the approved Active Alert -> Ops Report date-source priority.
@@ -178,6 +194,24 @@ def process_import(
                 "MANUAL REVIEW APPROVAL"
             )
             calls.loc[target, "Date Recovery Status"] = "MANUALLY CORRECTED"
+
+    calls["AI Suggested Address"] = ""
+
+    if location_review_callback is not None:
+        location_review = build_location_review(calls, address_reference)
+
+        if not location_review.empty:
+            decisions = location_review_callback(
+                location_review.copy(deep=True)
+            )
+
+            if decisions is None:
+                raise DateReviewCancelled(
+                    "Location review was cancelled. "
+                    "No report or history was created."
+                )
+
+            apply_location_review(calls, location_review, decisions)
 
     historical_calls = get_historical_calls(database_path)
     replaced_count = 0

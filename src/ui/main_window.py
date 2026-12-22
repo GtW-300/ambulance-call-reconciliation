@@ -10,6 +10,7 @@ import customtkinter as ctk
 from PIL import Image
 
 from src.core.application_service import process_import, DateReviewCancelled
+from src.core.config_loader import get_municipalities
 from src.core.resource_paths import resource_path
 from src.processors.call_log_processor import load_call_log
 from src.processors.active_alert_processor import load_active_alert
@@ -290,6 +291,7 @@ class AmbulanceReconciliationApp(ctk.CTk):
                 source_files=source_files,
                 output_path=output_path,
                 date_review_callback=self._request_date_review,
+                location_review_callback=self._request_location_review,
             )
 
             self.after(0, lambda: self._processing_succeeded(result))
@@ -516,6 +518,163 @@ class AmbulanceReconciliationApp(ctk.CTk):
         completed.wait()
 
         return decision["dates"]
+
+    def _request_location_review(self, review_records):
+        """Ask for the municipality of each call that could not be placed."""
+        completed = threading.Event()
+        decision = {"municipalities": None}
+        leave = "Leave for review"
+
+        def show_review():
+            dialog = ctk.CTkToplevel(self)
+            dialog.title("Location Review")
+            dialog.geometry("850x680")
+            dialog.minsize(700, 500)
+            dialog.transient(self)
+            dialog.grab_set()
+
+            container = ctk.CTkFrame(dialog, fg_color="transparent")
+            container.pack(fill="both", expand=True, padx=22, pady=18)
+
+            ctk.CTkLabel(
+                container,
+                text="Location Review",
+                font=ctk.CTkFont(size=23, weight="bold"),
+                text_color=GFAC_BLUE,
+            ).pack(anchor="w", pady=(0, 5))
+
+            ctk.CTkLabel(
+                container,
+                text=(
+                    f"{len(review_records)} call(s) need a municipality. "
+                    "Choose one only when you can confirm it. The rest stay "
+                    "flagged and are excluded from official totals."
+                ),
+                wraplength=780,
+                justify="left",
+                text_color=NAVY_TEXT,
+            ).pack(anchor="w", pady=(0, 14))
+
+            scroll = ctk.CTkScrollableFrame(
+                container, fg_color=OXFORD_WHITE, corner_radius=10,
+            )
+            scroll.pack(fill="both", expand=True)
+
+            choices = {}
+
+            for _, record in review_records.iterrows():
+                row_number = int(record["Source Row"])
+                card = ctk.CTkFrame(
+                    scroll,
+                    fg_color=WHITE,
+                    corner_radius=9,
+                    border_width=1,
+                    border_color=BORDER_COLOR,
+                )
+                card.pack(fill="x", padx=7, pady=7)
+
+                ctk.CTkLabel(
+                    card,
+                    text=f"Source row {row_number}  |  {record['Issue']}",
+                    font=ctk.CTkFont(size=14, weight="bold"),
+                    text_color=GFAC_BLUE,
+                ).pack(anchor="w", padx=13, pady=(11, 3))
+
+                details = [
+                    f"F26: {record['Fnumber'] or '(missing)'}",
+                    f"Address: {record['Address'] or '(missing)'}"
+                    f"  |  City: {record['City'] or '(missing)'}",
+                    f"Coordinates: {record['Coordinate Verification']}"
+                    f"  |  Address check: {record['Address Verification']}",
+                ]
+
+                if record["Coordinate Municipality"]:
+                    details.append(
+                        "Coordinates fall in: "
+                        f"{record['Coordinate Municipality']}"
+                    )
+
+                ctk.CTkLabel(
+                    card,
+                    text="\n".join(details),
+                    text_color=NAVY_TEXT,
+                    wraplength=760,
+                    justify="left",
+                ).pack(anchor="w", padx=13, pady=3)
+
+                choice = tk.StringVar(value=leave)
+                choices[row_number] = choice
+
+                if record["AI Suggested Address"]:
+                    ctk.CTkLabel(
+                        card,
+                        text=(
+                            "AI suggestion, not confirmed: "
+                            f"{record['AI Suggested Address']}\n"
+                            f"AI explanation: {record['AI Explanation']}"
+                        ),
+                        text_color=GFAC_BLUE,
+                        wraplength=760,
+                        justify="left",
+                    ).pack(anchor="w", padx=13, pady=3)
+
+                suggestion = record["AI Suggested Municipality"]
+
+                if suggestion:
+                    ctk.CTkButton(
+                        card,
+                        text=f"Use AI suggestion: {suggestion}",
+                        fg_color=GFAC_BLUE,
+                        hover_color=BLUE_HOVER,
+                        command=lambda c=choice, s=suggestion: c.set(s),
+                    ).pack(anchor="w", padx=13, pady=(3, 6))
+
+                ctk.CTkOptionMenu(
+                    card,
+                    variable=choice,
+                    values=[leave, *sorted(get_municipalities())],
+                    width=250,
+                    fg_color=GFAC_BLUE,
+                    button_color=BLUE_HOVER,
+                ).pack(anchor="w", padx=13, pady=(3, 12))
+
+            def finish(municipalities):
+                decision["municipalities"] = municipalities
+                dialog.grab_release()
+                dialog.destroy()
+                completed.set()
+
+            buttons = ctk.CTkFrame(container, fg_color="transparent")
+            buttons.pack(fill="x", pady=(14, 0))
+
+            ctk.CTkButton(
+                buttons,
+                text="Cancel Import",
+                fg_color=OXFORD_WHITE,
+                hover_color=BORDER_COLOR,
+                text_color=NAVY_TEXT,
+                command=lambda: finish(None),
+            ).pack(side="left")
+
+            ctk.CTkButton(
+                buttons,
+                text="Save Review and Continue",
+                fg_color=GFAC_BLUE,
+                hover_color=BLUE_HOVER,
+                command=lambda: finish({
+                    row_number: choice.get()
+                    for row_number, choice in choices.items()
+                    if choice.get() != leave
+                }),
+            ).pack(side="right")
+
+            dialog.protocol("WM_DELETE_WINDOW", lambda: finish(None))
+            dialog.focus_force()
+
+        self.after(0, show_review)
+        completed.wait()
+
+        return decision["municipalities"]
 
     def _processing_cancelled(self):
         self.progress.stop()

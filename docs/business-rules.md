@@ -42,14 +42,16 @@ A reviewer may leave a date blank. The record is still reported and saved, stays
 
 The Active Alert latitude and longitude decide the municipality, whatever the F26 status. Coordinates inside an approved municipality make the record `VERIFIED`. Only verified records with a date count toward official totals.
 
-If the coordinates are missing, invalid, or on a shared line, the address decides instead, provided the county address list places it in one approved municipality. If neither can place the call, it is marked `MANUAL REVIEW - LOCATION UNKNOWN` and not counted.
+If the coordinates are missing, invalid, or on a shared line, the address decides instead, provided the county address list places it in one approved municipality. If neither can place the call, it is marked `MANUAL REVIEW - LOCATION UNKNOWN` and shown for review during the import.
+
+For those calls, local AI may suggest which county address a misspelled one was meant to be. It can only choose from similar county addresses with the same house number, for up to 50 calls per import. A suggestion is never applied until the reviewer accepts it. The reviewer can pick any approved municipality, or leave the call flagged and out of the totals. Chosen municipalities are recorded with the source `Manual review`.
 
 The address is otherwise a cross-check. These records are counted by their coordinates and listed on the Exceptions sheet as `LOCATION CHECK - COUNTED`:
 
 - The county list places the address in a different municipality.
 - The call is within 10 meters of a municipal line and the address does not confirm the municipality.
 
-`Municipality Source` shows whether coordinates or the address decided. Records outside the approved municipalities or the available county boundaries keep that status and appear on the Outside Service Area sheet. Chadds Ford always needs manual review, as described below.
+`Municipality Source` shows whether coordinates or the address decided. Records outside the approved municipalities or the available county boundaries keep that status and appear on the Outside Service Area sheet. Chadds Ford calls appear in the same review, as described below.
 
 ## Import History
 

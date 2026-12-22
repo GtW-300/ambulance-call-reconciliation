@@ -7,7 +7,7 @@ An offline-first Windows desktop application for reconciling ambulance call reco
 - Active Alert as the master incident list and the authoritative source of dates, addresses, and coordinates.
 - Exact F26 matching to supplement records from the Ops Report, with duplicate detection.
 - Offline geographic verification using local GIS data.
-- Local Ollama AI assistance that suggests header mappings and readings of unclear dates. Suggestions are never applied automatically.
+- Local Ollama AI assistance that suggests header mappings and readings of unclear dates, and matches for misspelled addresses. Suggestions are never applied automatically.
 - Exception reporting and manual-review safeguards.
 - Local SQLite historical records and year-to-date reporting.
 - Excel reports and a native CustomTkinter Windows interface.

@@ -269,3 +269,23 @@ def test_existing_database_is_upgraded(tmp_path):
     connection.close()
 
     assert len(get_historical_calls(database)) == 2
+
+
+def test_database_is_closed_and_failed_saves_leave_nothing(
+    tmp_path, monkeypatch
+):
+    from src.database import history
+
+    database = tmp_path / "test.db"
+
+    def fail(*args):
+        raise RuntimeError("disk problem")
+
+    monkeypatch.setattr(history, "_insert_calls", fail)
+
+    with pytest.raises(RuntimeError):
+        save_import(sample_calls(), "first", database)
+
+    assert not history.has_imported_source("first", database)
+    # Windows refuses to delete a file that is still open.
+    database.unlink()
