@@ -46,7 +46,7 @@ The GIS files listed under Offline Operation must be in `gis_data/`.
 Tests use synthetic data only and do not need the GIS files or Ollama. `tests/test_integration.py` covers the whole path from workbook files to the report and history.
 
 ## Windows Build
-`scripts\build_windows.ps1` runs the tests and then PyInstaller, and `installer.iss` packages the result with Inno Setup. The build needs `gis_data/`, `packaging/ollama/runtime`, and `packaging/ollama/models`, and produces about 2 GB. `scripts\gis_smoke_test.py` checks that the GIS libraries can read the boundary file.
+`scripts\build_windows.ps1` runs the tests, builds the application with PyInstaller, runs its self-test, and packages it with Inno Setup. It stops if the installer reaches 2 GiB, the limit for a file in a GitHub release. The build needs `gis_data/`, `packaging/ollama/runtime`, and `packaging/ollama/models`, and produces about 2 GB. `scripts\gis_smoke_test.py` checks that the GIS libraries can read the boundary file.
 
 ## Offline Operation
 Reconciliation needs no internet access. These files are not in the repository:
@@ -61,7 +61,7 @@ An import stops with the missing file's name if one is absent. AI requests go on
 Operational records, local databases, generated reports, GIS datasets, and local model files are excluded from the public repository. Processing is designed to run locally without cloud AI services. Use synthetic data for development and demonstrations.
 
 ## Project Status
-Version 0.1.0 | Windows desktop | Offline-first architecture
+Version 0.2.0 | Windows desktop | Offline-first architecture
 
 ## License
 No open-source license has been assigned. All rights remain with the project owner.

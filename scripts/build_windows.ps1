@@ -41,3 +41,23 @@ Write-Host "Python: $Python"
 Write-Host "GDAL libraries bundled from: $PyogrioLibs"
 Write-Host "Output: dist\GFAC_Ambulance_Reconciliation"
 
+# Exercise the packaged application, including its bundled GIS and AI files.
+$SelfTest = Join-Path (Get-Location) "build\self_test.json"
+$App = "dist\GFAC_Ambulance_Reconciliation\GFAC_Ambulance_Reconciliation.exe"
+$Run = Start-Process $App -ArgumentList "--self-test", "`"$SelfTest`"" -Wait -PassThru
+if (Test-Path $SelfTest) { Get-Content $SelfTest }
+if ($Run.ExitCode -ne 0) { throw "The packaged application failed its self-test." }
+
+$Iscc = @(
+  "$env:ProgramFiles\Inno Setup 7\ISCC.exe",
+  "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+) | Where-Object { Test-Path $_ } | Select-Object -First 1
+if (-not $Iscc) { throw "Inno Setup was not found." }
+
+& $Iscc /Qp installer.iss
+if ($LASTEXITCODE -ne 0) { throw "Installer build failed." }
+
+# GitHub requires each release file to be under 2 GiB.
+$Installer = Get-ChildItem installer_output -Filter *.exe | Sort-Object LastWriteTime | Select-Object -Last 1
+Write-Host "Installer: $($Installer.FullName) ($($Installer.Length) bytes)"
+if ($Installer.Length -ge 2GB) { throw "The installer is too large for a GitHub release." }

@@ -1,5 +1,5 @@
 ﻿#define MyAppName "GFAC Ambulance Call Reconciliation"
-#define MyAppVersion "0.1.0"
+#define MyAppVersion "0.2.0"
 #define MyAppExeName "GFAC_Ambulance_Reconciliation.exe"
 
 [Setup]
@@ -9,7 +9,7 @@ AppVersion={#MyAppVersion}
 DefaultDirName={autopf}\GFAC Ambulance Call Reconciliation
 DefaultGroupName=GFAC Ambulance Call Reconciliation
 OutputDir=installer_output
-OutputBaseFilename=GFAC_Ambulance_Reconciliation_Setup
+OutputBaseFilename=GFAC_Ambulance_Reconciliation_Setup_{#MyAppVersion}
 Compression=lzma2
 SolidCompression=yes
 ArchitecturesInstallIn64BitMode=x64
