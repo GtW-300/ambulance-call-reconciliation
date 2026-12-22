@@ -1,5 +1,5 @@
 ﻿#define MyAppName "GFAC Ambulance Call Reconciliation"
-#define MyAppVersion "1.1.0"
+#define MyAppVersion "1.2.0"
 #define MyAppExeName "GFAC_Ambulance_Reconciliation.exe"
 
 [Setup]

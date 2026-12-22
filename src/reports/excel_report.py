@@ -5,6 +5,7 @@ from openpyxl.styles import Font, PatternFill, Alignment
 from openpyxl.utils import get_column_letter
 
 from src.core.municipality_verifier import OUTSIDE_AREA_STATUSES
+from src.core.reviews import items_table, tally
 
 
 MASTER_COLUMNS = [
@@ -44,6 +45,7 @@ def generate_excel_report(
     exceptions: pd.DataFrame,
     output_path: str | Path,
     exception_records: pd.DataFrame | None = None,
+    review_items: list[dict] | None = None,
 ) -> Path:
     """Create the ambulance reconciliation Excel report."""
 
@@ -134,6 +136,14 @@ def generate_excel_report(
             sheet_name="All Active Alert Records",
             index=False,
         )
+
+        if review_items is not None:
+            tally(review_items).to_excel(
+                writer, sheet_name="Review Progress", index=False,
+            )
+            items_table(review_items).to_excel(
+                writer, sheet_name="Review Items", index=False,
+            )
 
         for worksheet in writer.book.worksheets:
             worksheet.freeze_panes = "A2"

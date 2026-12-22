@@ -42,7 +42,7 @@ A reviewer may leave a date blank. The record is still reported and saved, stays
 
 The Active Alert latitude and longitude decide the municipality, whatever the F26 status. Coordinates inside an approved municipality make the record `VERIFIED`. Only verified records with a date count toward official totals.
 
-If the coordinates are missing, invalid, or on a shared line, the address decides instead, provided the county address list places it in one approved municipality. If neither can place the call, it is marked `MANUAL REVIEW - LOCATION UNKNOWN` and shown for review during the import.
+If the coordinates are missing, invalid, or on a shared line, the address decides instead, provided the county address list places it in one approved municipality. If neither can place the call, it is marked `MANUAL REVIEW - LOCATION UNKNOWN` and waits in the Review Center.
 
 For those calls, local AI may suggest which county address a misspelled one was meant to be. It can only choose from similar county addresses with the same house number, for up to 50 calls per import. A suggestion is never applied until the reviewer accepts it. The reviewer can pick any approved municipality, or leave the call flagged and out of the totals. Chosen municipalities are recorded with the source `Manual review`.
 
@@ -53,7 +53,23 @@ The address is otherwise a cross-check. These records are counted by their coord
 
 `Municipality Source` shows whether coordinates or the address decided. Records outside the approved municipalities or the available county boundaries keep that status and appear on the Outside Service Area sheet. Chadds Ford calls appear in the same review, as described below.
 
+## Review Center
+
+An import never stops for a decision. Items that need a person are saved and can be reviewed at any time:
+
+- **Missing date** and **Municipality needed**: the call is left out of official totals until it is decided.
+- **Location check**: counted by its coordinates. The reviewer confirms or changes the municipality.
+- **Outside service area** and **Missing F26**: marked as checked. This does not change any total.
+
+Each decision records the reviewer's name, the time, and the values it replaced. Reopening a review restores those values. The name is typed in, not verified.
+
+The tally counts items, not calls, because one call can need more than one review. `Create updated report` writes a new workbook with every saved decision. The tally is on its `Review Progress` sheet and the individual decisions are on `Review Items`. Earlier workbooks are not changed.
+
+When a newer import replaces a call, its decisions carry over only if the F26, received date, address, and coordinates are identical and identify one call. Otherwise it must be reviewed again.
+
 ## Import History
+
+The same three files can be imported only once under the same counting rules. When the rules change, `RULES_VERSION` is raised, and the same files can be imported again. That import replaces the earlier one completely.
 
 Each import saves every record with all its fields. The same three files cannot be imported twice. When files overlap an earlier import, the newest import replaces the earlier copy of each call, so it is not counted twice. The replaced copy stays in the database, marked with the import that replaced it, and is left out of totals.
 

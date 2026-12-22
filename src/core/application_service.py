@@ -7,14 +7,21 @@ import pandas as pd
 from src.core.pipeline import process_ambulance_records
 from src.core.date_recovery import analyze_dispatch_dates, _validate_ai_date
 from src.core.location_review import (
+    AI_COLUMNS,
     apply_location_review,
     build_location_review,
 )
 from src.core.municipality_verifier import load_municipality_boundaries
+from src.core.reviews import (
+    carry_over_reviews,
+    items_from_calls,
+    load_items,
+)
 from src.core.source_dates import is_blank
 from src.processors.address_verifier import load_address_reference
 from src.database.history import (
     find_replaced_calls,
+    get_latest_batch,
     get_historical_calls,
     save_import,
     has_imported_source,
@@ -25,6 +32,11 @@ from src.reports.report_generator import (
     generate_exception_records,
 )
 from src.reports.excel_report import generate_excel_report
+
+
+# Raise this when counting rules change, so the same files can be imported
+# again. The new import then replaces the one made under the old rules.
+RULES_VERSION = 2
 
 
 class DateReviewCancelled(Exception):
@@ -39,7 +51,7 @@ REQUIRED_SOURCE_FILES = {
 
 
 def calculate_source_hash(source_files: dict[str, str | Path]) -> str:
-    """Calculate one SHA-256 fingerprint for the three uploaded files."""
+    """Fingerprint the three uploaded files and the counting rules."""
 
     if set(source_files) != REQUIRED_SOURCE_FILES:
         raise ValueError(
@@ -66,7 +78,48 @@ def calculate_source_hash(source_files: dict[str, str | Path]) -> str:
 
         digest.update(b"\0")
 
-    return digest.hexdigest()
+    return f"{digest.hexdigest()}:{RULES_VERSION}"
+
+
+def create_updated_report(
+    output_path: str | Path,
+    database_path: str | Path | None = None,
+) -> dict:
+    """Create the newest import's report again with all saved reviews."""
+    latest = get_latest_batch(database_path)
+
+    if latest is None:
+        raise ValueError("Import the source files before creating a report.")
+
+    batch_id, source_exceptions = latest
+    saved = get_historical_calls(database_path)
+    calls = saved[saved["_Import Batch ID"] == batch_id].sort_values(
+        "Source Row", ignore_index=True
+    )
+    calls = calls[[name for name in calls if not name.startswith("_")]]
+
+    summary = generate_municipality_summary(saved)
+    exceptions = generate_exception_summary(calls)
+    exception_records = pd.concat(
+        [generate_exception_records(calls), source_exceptions],
+        ignore_index=True,
+    )
+    report_path = generate_excel_report(
+        calls=calls,
+        summary=summary,
+        exceptions=exceptions,
+        output_path=output_path,
+        exception_records=exception_records,
+        review_items=load_items(database_path),
+    )
+
+    return {
+        "calls": calls,
+        "summary": summary,
+        "exceptions": exceptions,
+        "exception_records": exception_records,
+        "report_path": report_path,
+    }
 
 
 def process_import(
@@ -195,7 +248,8 @@ def process_import(
             )
             calls.loc[target, "Date Recovery Status"] = "MANUALLY CORRECTED"
 
-    calls["AI Suggested Address"] = ""
+    for column in AI_COLUMNS:
+        calls[column] = ""
 
     if location_review_callback is not None:
         location_review = build_location_review(calls, address_reference)
@@ -215,12 +269,16 @@ def process_import(
 
     historical_calls = get_historical_calls(database_path)
     replaced_count = 0
+    kept_calls = set()
 
     # The newest import replaces earlier copies so no call counts twice.
     if not historical_calls.empty:
-        replaced = find_replaced_calls(historical_calls, calls)
+        replaced = find_replaced_calls(
+            historical_calls, calls, source_hash
+        )
         replaced_count = int(replaced.sum())
         historical_calls = historical_calls[~replaced]
+        kept_calls = set(historical_calls["_Database Call ID"])
 
     summary = generate_municipality_summary(
         calls=calls,
@@ -236,15 +294,30 @@ def process_import(
         exceptions=exceptions,
         output_path=output_path,
         exception_records=exception_records,
+        review_items=[
+            item for item in load_items(database_path)
+            if item["call_id"] in kept_calls
+        ] + items_from_calls(calls),
     )
 
     batch_id = save_import(
         calls=calls,
         source_hash=source_hash,
         database_path=database_path,
+        source_exceptions=generate_exception_records(
+            calls.iloc[:0], results
+        ),
     )
 
     results["reconciled_calls"] = calls
+
+    # Earlier decisions on unchanged calls still stand, so show their effect.
+    if carry_over_reviews(batch_id, database_path):
+        updated = create_updated_report(output_path, database_path)
+        results["reconciled_calls"] = updated["calls"]
+        summary = updated["summary"]
+        exceptions = updated["exceptions"]
+        exception_records = updated["exception_records"]
 
     return {
         **results,

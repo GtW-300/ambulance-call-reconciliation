@@ -14,6 +14,11 @@ from src.core.source_dates import is_blank
 from src.processors.address_verifier import STREET_SUFFIXES, normalize_address
 
 REVIEW_STATUSES = (LOCATION_UNKNOWN, "MANUAL MUNICIPALITY REVIEW")
+AI_COLUMNS = (
+    "AI Suggested Address",
+    "AI Suggested Municipality",
+    "AI Explanation",
+)
 MANUAL_SOURCE = "Manual review"
 
 # Each suggestion is one local AI request, so a damaged workbook is limited.
@@ -122,9 +127,8 @@ def apply_location_review(calls, review, decisions) -> None:
         target = calls["Source Row"].eq(row_number)
         municipality = decisions.get(row_number)
 
-        calls.loc[target, "AI Suggested Address"] = record[
-            "AI Suggested Address"
-        ]
+        for column in AI_COLUMNS:
+            calls.loc[target, column] = record[column]
 
         if is_blank(municipality):
             continue

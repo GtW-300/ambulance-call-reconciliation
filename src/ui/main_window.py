@@ -9,48 +9,52 @@ from tkinter import filedialog, messagebox
 import customtkinter as ctk
 from PIL import Image
 
-from src.core.application_service import process_import, DateReviewCancelled
-from src.core.config_loader import get_municipalities
+from src.core.application_service import create_updated_report, process_import
 from src.core.resource_paths import resource_path
+from src.core.reviews import find_kinds
 from src.processors.call_log_processor import load_call_log
 from src.processors.active_alert_processor import load_active_alert
 from src.processors.ops_report_processor import load_ops_report
+from src.ui.review_center import ReviewCenter
+from src.ui.theme import (
+    BLUE_HOVER,
+    BORDER_COLOR,
+    GFAC_BLUE,
+    GFAC_ORANGE,
+    NAVY_TEXT,
+    ORANGE_HOVER,
+    OXFORD_WHITE,
+    PALE_BLUE,
+    SECONDARY_TEXT,
+    WHITE,
+)
 
 
 ASSET_DIR = resource_path("assets")
+IMPORT_PAGE, REVIEW_PAGE = "Import files", "Review Center"
 
-OXFORD_WHITE = "#F7F8FA"
-WHITE = "#FFFFFF"
-GFAC_BLUE = "#17468F"
-BLUE_HOVER = "#10366F"
-GFAC_ORANGE = "#C25105"
-ORANGE_HOVER = "#A94300"
-NAVY_TEXT = "#172B4D"
-SECONDARY_TEXT = "#52647D"
-BORDER_COLOR = "#DCE3EC"
-PALE_BLUE = "#EAF0F8"
 
 
 class AmbulanceReconciliationApp(ctk.CTk):
-    def __init__(self):
+    def __init__(self, database_path=None):
         super().__init__()
 
         self.title("GFAC Ambulance Call Reconciliation")
-        self.geometry("780x790")
-        self.minsize(700, 730)
+        self.geometry("1180x780")
+        self.minsize(700, 620)
         self.configure(fg_color=OXFORD_WHITE)
 
+        self.database_path = database_path
         self.selected_files = {
-            "call_log": tk.StringVar(value="No file selected"),
-            "active_alert": tk.StringVar(value="No file selected"),
-            "ops_report": tk.StringVar(value="No file selected"),
+            key: tk.StringVar(value="No file selected")
+            for key in ("call_log", "active_alert", "ops_report")
         }
-
         self.last_report_path = None
         self.logo_image = None
 
         self._set_application_icon()
         self._build_window()
+        self.review_center.reload()
 
     def _set_application_icon(self):
         icon_path = ASSET_DIR / "gfac_app.ico"
@@ -61,53 +65,90 @@ class AmbulanceReconciliationApp(ctk.CTk):
     def _build_window(self):
         ctk.set_appearance_mode("light")
         ctk.set_default_color_theme("blue")
+        self.columnconfigure(0, weight=1)
+        self.rowconfigure(2, weight=1)
 
-        main = ctk.CTkFrame(
-            self,
-            fg_color=WHITE,
-            corner_radius=18,
-            border_width=1,
-            border_color=BORDER_COLOR,
-        )
-        main.pack(fill="both", expand=True, padx=24, pady=24)
-
+        header = ctk.CTkFrame(self, fg_color=WHITE, corner_radius=0)
+        header.grid(row=0, column=0, sticky="ew")
+        header.columnconfigure(1, weight=1)
         logo_path = ASSET_DIR / "gfac_logo.png"
 
         if logo_path.exists():
             logo = Image.open(logo_path)
             self.logo_image = ctk.CTkImage(
-                light_image=logo,
-                dark_image=logo,
-                size=(155, 155),
+                light_image=logo, dark_image=logo, size=(58, 58),
+            )
+            ctk.CTkLabel(header, text="", image=self.logo_image).grid(
+                row=0, column=0, padx=(20, 12), pady=8
             )
 
-            ctk.CTkLabel(
-                main,
-                text="",
-                image=self.logo_image,
-            ).pack(pady=(20, 4))
-
         ctk.CTkLabel(
-            main,
+            header,
             text="Ambulance Call Reconciliation",
             text_color=GFAC_BLUE,
-            font=ctk.CTkFont(size=25, weight="bold"),
-        ).pack(pady=(5, 5))
+            anchor="w",
+            font=ctk.CTkFont(size=20, weight="bold"),
+        ).grid(row=0, column=1, sticky="ew")
+
+        self.tabs = {}
+
+        for column, name in enumerate((IMPORT_PAGE, REVIEW_PAGE), start=2):
+            tab = ctk.CTkButton(
+                header, text=name, height=36, width=120, corner_radius=8,
+                font=ctk.CTkFont(size=13, weight="bold"),
+                command=lambda name=name: self.show_page(name),
+            )
+            tab.grid(row=0, column=column, padx=(0, 8 if column == 2 else 20))
+            self.tabs[name] = tab
 
         ctk.CTkFrame(
+            self, fg_color=GFAC_ORANGE, height=3, corner_radius=0,
+        ).grid(row=1, column=0, sticky="ew")
+
+        # Scrolls when the window is short, so every button stays reachable.
+        main = ctk.CTkScrollableFrame(self, fg_color=OXFORD_WHITE)
+        self.review_center = ReviewCenter(
+            self, self.database_path, self._show_remaining,
+            self._start_updated_report,
+        )
+        self.pages = {IMPORT_PAGE: main, REVIEW_PAGE: self.review_center}
+        self._build_import_page(main)
+        self.show_page(IMPORT_PAGE)
+
+    def show_page(self, name):
+        for page_name, page in self.pages.items():
+            active = page_name == name
+
+            if active:
+                page.grid(row=2, column=0, sticky="nsew", padx=20, pady=16)
+            else:
+                page.grid_remove()
+
+            self.tabs[page_name].configure(
+                fg_color=GFAC_BLUE if active else PALE_BLUE,
+                hover_color=BLUE_HOVER if active else BORDER_COLOR,
+                text_color=WHITE if active else GFAC_BLUE,
+            )
+
+    def _show_remaining(self, remaining):
+        self.tabs[REVIEW_PAGE].configure(
+            text=f"{REVIEW_PAGE} ({remaining})" if remaining else REVIEW_PAGE
+        )
+
+    def _build_import_page(self, main):
+        ctk.CTkLabel(
             main,
-            fg_color=GFAC_ORANGE,
-            height=4,
-            corner_radius=2,
-            width=110,
-        ).pack(pady=(5, 12))
+            text="Import source files",
+            text_color=GFAC_BLUE,
+            font=ctk.CTkFont(size=22, weight="bold"),
+        ).pack(pady=(8, 2))
 
         ctk.CTkLabel(
             main,
-            text="Select the three source files to reconcile and generate your report.",
+            text="Select the three files to reconcile and generate your report.",
             text_color=SECONDARY_TEXT,
             font=ctk.CTkFont(size=13),
-        ).pack(pady=(0, 20))
+        ).pack(pady=(0, 12))
 
         self._add_file_selector(
             main,
@@ -141,7 +182,6 @@ class AmbulanceReconciliationApp(ctk.CTk):
 
         self.progress = ctk.CTkProgressBar(
             main,
-            mode="indeterminate",
             progress_color=GFAC_ORANGE,
             fg_color=PALE_BLUE,
         )
@@ -173,7 +213,20 @@ class AmbulanceReconciliationApp(ctk.CTk):
             command=self._open_report,
             state="disabled",
         )
-        self.open_report_button.pack(fill="x", padx=100, pady=(0, 22))
+        self.open_report_button.pack(fill="x", padx=100, pady=(0, 10))
+
+        self.review_button = ctk.CTkButton(
+            main,
+            text="Go to Review Center",
+            height=40,
+            corner_radius=9,
+            fg_color=PALE_BLUE,
+            hover_color=BORDER_COLOR,
+            text_color=GFAC_BLUE,
+            font=ctk.CTkFont(size=13, weight="bold"),
+            command=lambda: self.show_page(REVIEW_PAGE),
+        )
+        self.review_button.pack(fill="x", padx=100, pady=(0, 22))
 
         ctk.CTkLabel(
             main,
@@ -185,7 +238,7 @@ class AmbulanceReconciliationApp(ctk.CTk):
     def _add_file_selector(self, parent, title, key, file_types):
         section = ctk.CTkFrame(
             parent,
-            fg_color=OXFORD_WHITE,
+            fg_color=WHITE,
             corner_radius=10,
             border_width=1,
             border_color=BORDER_COLOR,
@@ -234,6 +287,48 @@ class AmbulanceReconciliationApp(ctk.CTk):
                 text_color=GFAC_BLUE,
             )
 
+    @staticmethod
+    def _new_report_path():
+        folder = (
+            Path.home() / "Documents" / "Ambulance Call Reconciliation Reports"
+        )
+        folder.mkdir(parents=True, exist_ok=True)
+        timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
+
+        return folder / f"Reconciliation_Report_{timestamp}.xlsx"
+
+    def _start_updated_report(self):
+        """Write a new report that includes every saved review."""
+        button = self.review_center.report_button
+        button.configure(state="disabled", text="Creating report...")
+
+        def finish(report_path=None, error=None):
+            button.configure(state="normal", text="Create updated report")
+
+            if error:
+                messagebox.showerror("Report Not Created", error)
+                return
+
+            self.last_report_path = report_path
+            self.open_report_button.configure(state="normal")
+
+            if messagebox.askyesno(
+                "Report Created", f"Saved as {report_path.name}.\n\nOpen it?"
+            ):
+                self._open_report()
+
+        def work():
+            try:
+                path = create_updated_report(
+                    self._new_report_path(), self.database_path
+                )["report_path"]
+                self.after(0, lambda: finish(report_path=Path(path)))
+            except Exception as error:
+                message = str(error)
+                self.after(0, lambda: finish(error=message))
+
+        threading.Thread(target=work, daemon=True).start()
+
     def _start_processing(self):
         source_files = {
             key: value.get().strip()
@@ -255,6 +350,7 @@ class AmbulanceReconciliationApp(ctk.CTk):
 
         self.process_button.configure(state="disabled")
         self.open_report_button.configure(state="disabled")
+        self.progress.configure(mode="indeterminate")
         self.progress.start()
         self.status_label.configure(
             text="Processing files. This may take a few minutes...",
@@ -274,15 +370,7 @@ class AmbulanceReconciliationApp(ctk.CTk):
             active_alert = load_active_alert(source_files["active_alert"])
             ops_report = load_ops_report(source_files["ops_report"])
 
-            report_folder = (
-                Path.home()
-                / "Documents"
-                / "Ambulance Call Reconciliation Reports"
-            )
-            report_folder.mkdir(parents=True, exist_ok=True)
-
-            timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
-            output_path = report_folder / f"Reconciliation_Report_{timestamp}.xlsx"
+            output_path = self._new_report_path()
 
             result = process_import(
                 call_log=call_log,
@@ -290,404 +378,22 @@ class AmbulanceReconciliationApp(ctk.CTk):
                 ops_report=ops_report,
                 source_files=source_files,
                 output_path=output_path,
-                date_review_callback=self._request_date_review,
-                location_review_callback=self._request_location_review,
+                database_path=self.database_path,
+                # Nothing is decided during the import. Open items are saved
+                # and wait in the Review Center.
+                date_review_callback=lambda records: {},
+                location_review_callback=lambda records: {},
             )
 
             self.after(0, lambda: self._processing_succeeded(result))
-
-        except DateReviewCancelled:
-            self.after(0, self._processing_cancelled)
 
         except Exception as error:
             error_message = str(error)
             self.after(0, lambda: self._processing_failed(error_message))
 
-    def _request_date_review(self, review_records):
-        """
-        Display date review on the Tkinter main thread.
-
-        The import worker waits for the user's decision. The UI remains
-        responsive because the dialog runs in the main event loop.
-        """
-        completed = threading.Event()
-        decision = {"dates": None}
-
-        def show_review():
-            dialog = ctk.CTkToplevel(self)
-            dialog.title("Dispatch Date Review")
-            dialog.geometry("850x680")
-            dialog.minsize(700, 500)
-            dialog.transient(self)
-            dialog.grab_set()
-
-            container = ctk.CTkFrame(dialog, fg_color="transparent")
-            container.pack(fill="both", expand=True, padx=22, pady=18)
-
-            ctk.CTkLabel(
-                container,
-                text="Dispatch Date Review",
-                font=ctk.CTkFont(size=23, weight="bold"),
-                text_color=GFAC_BLUE,
-            ).pack(anchor="w", pady=(0, 5))
-
-            ctk.CTkLabel(
-                container,
-                text=(
-                    f"{len(review_records)} date(s) need attention. "
-                    "Enter a date only when you can confirm it. Records left "
-                    "blank stay flagged and are excluded from official totals."
-                ),
-                wraplength=780,
-                justify="left",
-                text_color=NAVY_TEXT,
-            ).pack(anchor="w", pady=(0, 14))
-
-            scroll = ctk.CTkScrollableFrame(
-                container,
-                fg_color=OXFORD_WHITE,
-                corner_radius=10,
-            )
-            scroll.pack(fill="both", expand=True)
-
-            entries = {}
-
-            for _, record in review_records.iterrows():
-                row_number = int(record["Source Row"])
-                original = str(record["Original Date"]) or "(blank)"
-                ops_original = (
-                    str(record.get("Original Ops Date", "") or "")
-                    or "(none) " + str(record.get("Ops Match Detail", "") or "")
-                )
-                fnumber = str(record.get("Fnumber", "") or "") or "(missing)"
-                address = str(record.get("Address", "") or "") or "(missing)"
-                issue = str(record["Issue"])
-                suggestion = str(record.get("AI Suggested Date", "") or "")
-                explanation = str(record.get("AI Explanation", "") or "")
-
-                card = ctk.CTkFrame(
-                    scroll,
-                    fg_color=WHITE,
-                    corner_radius=9,
-                    border_width=1,
-                    border_color=BORDER_COLOR,
-                )
-                card.pack(fill="x", padx=7, pady=7)
-
-                ctk.CTkLabel(
-                    card,
-                    text=f"Source row {row_number}  |  {issue}",
-                    font=ctk.CTkFont(size=14, weight="bold"),
-                    text_color=GFAC_BLUE,
-                ).pack(anchor="w", padx=13, pady=(11, 3))
-
-                ctk.CTkLabel(
-                    card,
-                    text=(
-                        f"F26: {fnumber}  |  Address: {address}\n"
-                        f"Active Alert received: {original}\n"
-                        f"Ops Report date: {ops_original}"
-                    ),
-                    text_color=NAVY_TEXT,
-                    wraplength=760,
-                    justify="left",
-                ).pack(anchor="w", padx=13, pady=3)
-
-                if suggestion:
-                    ctk.CTkLabel(
-                        card,
-                        text=f"AI suggestion, not confirmed: {suggestion}",
-                        text_color=GFAC_BLUE,
-                        wraplength=760,
-                        justify="left",
-                    ).pack(anchor="w", padx=13, pady=3)
-
-                if explanation:
-                    ctk.CTkLabel(
-                        card,
-                        text=f"AI explanation: {explanation}",
-                        text_color=SECONDARY_TEXT,
-                        wraplength=760,
-                        justify="left",
-                    ).pack(anchor="w", padx=13, pady=3)
-
-                ctk.CTkLabel(
-                    card,
-                    text="Approved dispatch date (YYYY-MM-DD):",
-                    text_color=NAVY_TEXT,
-                ).pack(anchor="w", padx=13, pady=(8, 3))
-
-                entry = ctk.CTkEntry(
-                    card,
-                    width=250,
-                    placeholder_text="YYYY-MM-DD, or leave blank",
-                )
-                entry.pack(anchor="w", padx=13, pady=(0, 12))
-
-                if suggestion:
-                    def use_suggestion(target=entry, value=suggestion):
-                        target.delete(0, "end")
-                        target.insert(0, value)
-
-                    ctk.CTkButton(
-                        card,
-                        text="Use AI suggestion",
-                        width=150,
-                        fg_color=GFAC_BLUE,
-                        hover_color=BLUE_HOVER,
-                        command=use_suggestion,
-                    ).pack(anchor="w", padx=13, pady=(0, 12))
-
-                entries[row_number] = entry
-
-            def cancel_review():
-                decision["dates"] = None
-                dialog.grab_release()
-                dialog.destroy()
-                completed.set()
-
-            def approve_review():
-                approved = {}
-
-                for row_number, entry in entries.items():
-                    value = entry.get().strip()
-
-                    if not value:
-                        continue
-
-                    try:
-                        parsed = datetime.strptime(value, "%Y-%m-%d")
-                        approved[row_number] = parsed.strftime("%Y-%m-%d")
-                    except ValueError:
-                        messagebox.showwarning(
-                            "Date Needs Attention",
-                            (
-                                f"Source row {row_number} does not contain "
-                                "a valid date in YYYY-MM-DD format."
-                            ),
-                            parent=dialog,
-                        )
-                        entry.focus_set()
-                        return
-
-                unresolved = len(entries) - len(approved)
-
-                if unresolved and not messagebox.askyesno(
-                    "Records Without a Date",
-                    (
-                        f"{unresolved} record(s) have no date. They will stay "
-                        "flagged for review and be excluded from official "
-                        "totals.\n\nContinue?"
-                    ),
-                    parent=dialog,
-                ):
-                    return
-
-                decision["dates"] = approved
-                dialog.grab_release()
-                dialog.destroy()
-                completed.set()
-
-            buttons = ctk.CTkFrame(
-                container,
-                fg_color="transparent",
-            )
-            buttons.pack(fill="x", pady=(14, 0))
-
-            ctk.CTkButton(
-                buttons,
-                text="Cancel Import",
-                fg_color=OXFORD_WHITE,
-                hover_color=BORDER_COLOR,
-                text_color=NAVY_TEXT,
-                command=cancel_review,
-            ).pack(side="left")
-
-            ctk.CTkButton(
-                buttons,
-                text="Save Review and Continue",
-                fg_color=GFAC_BLUE,
-                hover_color=BLUE_HOVER,
-                command=approve_review,
-            ).pack(side="right")
-
-            dialog.protocol("WM_DELETE_WINDOW", cancel_review)
-            dialog.focus_force()
-
-        self.after(0, show_review)
-        completed.wait()
-
-        return decision["dates"]
-
-    def _request_location_review(self, review_records):
-        """Ask for the municipality of each call that could not be placed."""
-        completed = threading.Event()
-        decision = {"municipalities": None}
-        leave = "Leave for review"
-
-        def show_review():
-            dialog = ctk.CTkToplevel(self)
-            dialog.title("Location Review")
-            dialog.geometry("850x680")
-            dialog.minsize(700, 500)
-            dialog.transient(self)
-            dialog.grab_set()
-
-            container = ctk.CTkFrame(dialog, fg_color="transparent")
-            container.pack(fill="both", expand=True, padx=22, pady=18)
-
-            ctk.CTkLabel(
-                container,
-                text="Location Review",
-                font=ctk.CTkFont(size=23, weight="bold"),
-                text_color=GFAC_BLUE,
-            ).pack(anchor="w", pady=(0, 5))
-
-            ctk.CTkLabel(
-                container,
-                text=(
-                    f"{len(review_records)} call(s) need a municipality. "
-                    "Choose one only when you can confirm it. The rest stay "
-                    "flagged and are excluded from official totals."
-                ),
-                wraplength=780,
-                justify="left",
-                text_color=NAVY_TEXT,
-            ).pack(anchor="w", pady=(0, 14))
-
-            scroll = ctk.CTkScrollableFrame(
-                container, fg_color=OXFORD_WHITE, corner_radius=10,
-            )
-            scroll.pack(fill="both", expand=True)
-
-            choices = {}
-
-            for _, record in review_records.iterrows():
-                row_number = int(record["Source Row"])
-                card = ctk.CTkFrame(
-                    scroll,
-                    fg_color=WHITE,
-                    corner_radius=9,
-                    border_width=1,
-                    border_color=BORDER_COLOR,
-                )
-                card.pack(fill="x", padx=7, pady=7)
-
-                ctk.CTkLabel(
-                    card,
-                    text=f"Source row {row_number}  |  {record['Issue']}",
-                    font=ctk.CTkFont(size=14, weight="bold"),
-                    text_color=GFAC_BLUE,
-                ).pack(anchor="w", padx=13, pady=(11, 3))
-
-                details = [
-                    f"F26: {record['Fnumber'] or '(missing)'}",
-                    f"Address: {record['Address'] or '(missing)'}"
-                    f"  |  City: {record['City'] or '(missing)'}",
-                    f"Coordinates: {record['Coordinate Verification']}"
-                    f"  |  Address check: {record['Address Verification']}",
-                ]
-
-                if record["Coordinate Municipality"]:
-                    details.append(
-                        "Coordinates fall in: "
-                        f"{record['Coordinate Municipality']}"
-                    )
-
-                ctk.CTkLabel(
-                    card,
-                    text="\n".join(details),
-                    text_color=NAVY_TEXT,
-                    wraplength=760,
-                    justify="left",
-                ).pack(anchor="w", padx=13, pady=3)
-
-                choice = tk.StringVar(value=leave)
-                choices[row_number] = choice
-
-                if record["AI Suggested Address"]:
-                    ctk.CTkLabel(
-                        card,
-                        text=(
-                            "AI suggestion, not confirmed: "
-                            f"{record['AI Suggested Address']}\n"
-                            f"AI explanation: {record['AI Explanation']}"
-                        ),
-                        text_color=GFAC_BLUE,
-                        wraplength=760,
-                        justify="left",
-                    ).pack(anchor="w", padx=13, pady=3)
-
-                suggestion = record["AI Suggested Municipality"]
-
-                if suggestion:
-                    ctk.CTkButton(
-                        card,
-                        text=f"Use AI suggestion: {suggestion}",
-                        fg_color=GFAC_BLUE,
-                        hover_color=BLUE_HOVER,
-                        command=lambda c=choice, s=suggestion: c.set(s),
-                    ).pack(anchor="w", padx=13, pady=(3, 6))
-
-                ctk.CTkOptionMenu(
-                    card,
-                    variable=choice,
-                    values=[leave, *sorted(get_municipalities())],
-                    width=250,
-                    fg_color=GFAC_BLUE,
-                    button_color=BLUE_HOVER,
-                ).pack(anchor="w", padx=13, pady=(3, 12))
-
-            def finish(municipalities):
-                decision["municipalities"] = municipalities
-                dialog.grab_release()
-                dialog.destroy()
-                completed.set()
-
-            buttons = ctk.CTkFrame(container, fg_color="transparent")
-            buttons.pack(fill="x", pady=(14, 0))
-
-            ctk.CTkButton(
-                buttons,
-                text="Cancel Import",
-                fg_color=OXFORD_WHITE,
-                hover_color=BORDER_COLOR,
-                text_color=NAVY_TEXT,
-                command=lambda: finish(None),
-            ).pack(side="left")
-
-            ctk.CTkButton(
-                buttons,
-                text="Save Review and Continue",
-                fg_color=GFAC_BLUE,
-                hover_color=BLUE_HOVER,
-                command=lambda: finish({
-                    row_number: choice.get()
-                    for row_number, choice in choices.items()
-                    if choice.get() != leave
-                }),
-            ).pack(side="right")
-
-            dialog.protocol("WM_DELETE_WINDOW", lambda: finish(None))
-            dialog.focus_force()
-
-        self.after(0, show_review)
-        completed.wait()
-
-        return decision["municipalities"]
-
-    def _processing_cancelled(self):
-        self.progress.stop()
-        self.progress.set(0)
-        self.process_button.configure(state="normal")
-        self.status_label.configure(
-            text="Import cancelled. No report or history was created.",
-            text_color=GFAC_ORANGE,
-        )
-
     def _processing_succeeded(self, result):
-
         self.progress.stop()
+        self.progress.configure(mode="determinate")
         self.progress.set(0)
         self.process_button.configure(state="normal")
 
@@ -699,9 +405,19 @@ class AmbulanceReconciliationApp(ctk.CTk):
             text_color=GFAC_BLUE,
         )
 
+        self.review_center.reload()
+        new_calls = result["reconciled_calls"]
+        waiting = sum(
+            len(find_kinds(record)) for record in new_calls.to_dict("records")
+        )
+
         messagebox.showinfo(
             "Processing Complete",
             "Your reconciliation report was generated successfully.\n\n"
+            + (
+                f"{waiting} item(s) from this import are waiting in the "
+                "Review Center.\n\n" if waiting else ""
+            )
             + (
                 f"{result['replaced_count']} call(s) from earlier imports "
                 "were replaced by this import.\n\n"
@@ -712,6 +428,7 @@ class AmbulanceReconciliationApp(ctk.CTk):
 
     def _processing_failed(self, error):
         self.progress.stop()
+        self.progress.configure(mode="determinate")
         self.progress.set(0)
         self.process_button.configure(state="normal")
         self.status_label.configure(

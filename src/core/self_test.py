@@ -72,11 +72,12 @@ def _check_ai() -> str:
     return "suggestion correct"
 
 
-def _check_window() -> str:
-    from src.ui.main_window import AmbulanceReconciliationApp
+def _check_window(folder: Path) -> str:
+    from src.ui.main_window import REVIEW_PAGE, AmbulanceReconciliationApp
 
-    app = AmbulanceReconciliationApp()
+    app = AmbulanceReconciliationApp(folder / "history.db")
     app.withdraw()
+    app.show_page(REVIEW_PAGE)
     app.update()
     app.destroy()
 
@@ -90,7 +91,7 @@ def run_self_test(output_path) -> int:
     with tempfile.TemporaryDirectory() as folder:
         for name, check in (
             ("import", lambda: _check_import(Path(folder))),
-            ("window", _check_window),
+            ("window", lambda: _check_window(Path(folder))),
             ("ai", _check_ai),
         ):
             try:

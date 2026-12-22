@@ -45,14 +45,19 @@ def get_connection(database_path=None):
         connection.close()
 
 
-def find_replaced_calls(history, calls):
+def find_replaced_calls(history, calls, source_hash=""):
     """
     Mark saved calls that the calls being imported replace.
 
     A call is the same when its F26 matches exactly. If either copy has no
     F26, the received text and address must both match instead. Calls are only
     compared with earlier imports, so repeats within one file are all kept.
+
+    An import of the same files under older rules is replaced completely.
+    The part of source_hash before the colon identifies the files.
     """
+    files = source_hash.partition(":")[0]
+
     def f26(call):
         value = call.get("Fnumber")
         return "" if is_blank(value) else str(value).strip()
@@ -77,6 +82,11 @@ def find_replaced_calls(history, calls):
     details_by_f26.pop(None, None)
 
     def is_replaced(call):
+        saved_files = str(call.get("_Source Hash") or "").partition(":")[0]
+
+        if files and saved_files == files:
+            return True
+
         number = f26(call)
 
         if number and number in numbers:
@@ -121,7 +131,29 @@ def initialize_database(database_path=None):
 
             CREATE INDEX IF NOT EXISTS idx_calls_fnumber
                 ON calls(fnumber);
+
+            CREATE TABLE IF NOT EXISTS reviews (
+                call_id INTEGER NOT NULL
+                    REFERENCES calls(call_id) ON DELETE CASCADE,
+                kind TEXT NOT NULL,
+                value TEXT,
+                reviewer TEXT NOT NULL,
+                reviewed_at TEXT NOT NULL,
+                reason TEXT NOT NULL,
+                previous_values TEXT NOT NULL,
+                PRIMARY KEY (call_id, kind)
+            );
         """)
+
+        batch_columns = {
+            row[1]
+            for row in connection.execute("PRAGMA table_info(import_batches)")
+        }
+
+        if "source_exceptions" not in batch_columns:
+            connection.execute(
+                "ALTER TABLE import_batches ADD COLUMN source_exceptions TEXT"
+            )
 
         columns = {
             row[1] for row in connection.execute("PRAGMA table_info(calls)")
@@ -188,6 +220,7 @@ def save_import(
     calls: pd.DataFrame,
     source_hash: str,
     database_path=None,
+    source_exceptions: pd.DataFrame | None = None,
 ) -> int:
     """
     Save one complete three-file processing batch.
@@ -196,6 +229,9 @@ def save_import(
     Every reconciled Active Alert master record is preserved, including
     duplicate Fnumbers, records awaiting date review, and all audit fields.
 
+    source_exceptions keeps exceptions that belong to no call, such as
+    unmatched Ops records, so the report can be created again later.
+
     Earlier copies of the same calls are marked as replaced, not deleted.
     """
     validate_calls(calls)
@@ -203,7 +239,8 @@ def save_import(
     replaced_ids = (
         [] if history.empty
         else history.loc[
-            find_replaced_calls(history, calls), "_Database Call ID"
+            find_replaced_calls(history, calls, source_hash),
+            "_Database Call ID",
         ].tolist()
     )
 
@@ -227,6 +264,20 @@ def save_import(
         )
 
         batch_id = cursor.lastrowid
+
+        if source_exceptions is not None:
+            connection.execute(
+                "UPDATE import_batches SET source_exceptions = ? "
+                "WHERE batch_id = ?",
+                (
+                    json.dumps(
+                        source_exceptions.to_dict("records"),
+                        default=str, ensure_ascii=False,
+                    ),
+                    batch_id,
+                ),
+            )
+
         connection.executemany(
             "UPDATE calls SET replaced_by_batch = ? WHERE call_id = ?",
             [(batch_id, int(call_id)) for call_id in replaced_ids],
@@ -273,6 +324,22 @@ def get_historical_calls(database_path=None) -> pd.DataFrame:
         records.append(record)
 
     return pd.DataFrame(records)
+
+
+def get_latest_batch(database_path=None):
+    """Return the newest import's ID and source exceptions, or None."""
+    initialize_database(database_path)
+
+    with get_connection(database_path) as connection:
+        row = connection.execute(
+            "SELECT batch_id, source_exceptions FROM import_batches "
+            "ORDER BY batch_id DESC LIMIT 1"
+        ).fetchone()
+
+    if row is None:
+        return None
+
+    return row[0], pd.DataFrame(json.loads(row[1] or "[]"))
 
 
 def replace_reporting_month(

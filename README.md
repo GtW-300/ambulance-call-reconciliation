@@ -8,6 +8,7 @@ An offline-first Windows desktop application for reconciling ambulance call reco
 - Exact F26 matching to supplement records from the Ops Report, with duplicate detection.
 - Offline geographic verification using local GIS data.
 - Local Ollama AI assistance that suggests header mappings and readings of unclear dates, and matches for misspelled addresses. Suggestions are never applied automatically.
+- Review Center with a progress tally: missing dates, unplaced calls, and location checks, saved with the reviewer's name.
 - Exception reporting and manual-review safeguards.
 - Local SQLite historical records and year-to-date reporting.
 - Excel reports and a native CustomTkinter Windows interface.
@@ -15,6 +16,7 @@ An offline-first Windows desktop application for reconciling ambulance call reco
 ## Report Contents
 - Municipality Summary: monthly calls, percentages, covering calls, and YTD totals.
 - Verified Call Records: incident number, address, municipality, and dispatch date.
+- Review Progress and Review Items: the tally and every saved decision.
 - Exceptions: dates needing review, missing or duplicate F26 values, unmatched Ops records, and geographic discrepancies.
 - Outside Service Area: municipality and agency details.
 - All Active Alert Records: every source row in its original order, with audit fields.
@@ -61,7 +63,7 @@ An import stops with the missing file's name if one is absent. AI requests go on
 Operational records, local databases, generated reports, GIS datasets, and local model files are excluded from the public repository. Processing is designed to run locally without cloud AI services. Use synthetic data for development and demonstrations.
 
 ## Project Status
-Version 1.1.0 | Windows desktop | Offline-first architecture
+Version 1.2.0 | Windows desktop | Offline-first architecture
 
 ## License
 No open-source license has been assigned. All rights remain with the project owner.
