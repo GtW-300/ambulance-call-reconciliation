@@ -1,5 +1,6 @@
 import re
 import geopandas as gpd
+from src.core.municipality_verifier import normalize_municipality_name
 from src.core.resource_paths import resource_path
 from pathlib import Path
 
@@ -82,11 +83,7 @@ def load_address_reference() -> gpd.GeoDataFrame:
     )
 
     addresses["REPORTING_MUNICIPALITY"] = (
-        addresses["MUNI_NAME_FULL"].apply(
-            lambda name: name.replace(" Township", "").replace(" Borough", "")
-            if isinstance(name, str)
-            else name
-        )
+        addresses["MUNI_NAME_FULL"].apply(normalize_municipality_name)
     )
 
     return addresses

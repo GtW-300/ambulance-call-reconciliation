@@ -1,7 +1,8 @@
-﻿
+
 import pandas as pd
 
 from src.core.config_loader import load_config
+from src.core.source_dates import DATE_REVIEW_STATUS, pending_date_review
 
 
 def generate_municipality_summary(
@@ -43,12 +44,23 @@ def generate_municipality_summary(
             ignore_index=True,
         )
 
+    # Records still awaiting date review never enter official totals.
+    current = current[~pending_date_review(current)].copy()
+
     current["Dispatch Date"] = pd.to_datetime(
         current["Dispatch Date"],
         errors="coerce",
+        format="mixed",
     )
 
-    current = current.dropna(subset=["Dispatch Date"]).copy()
+    if current["Dispatch Date"].isna().any():
+        invalid_count = int(current["Dispatch Date"].isna().sum())
+        raise ValueError(
+            f"{invalid_count} call(s) have an invalid Dispatch Date. "
+            "Correct or review these records before generating official totals."
+        )
+
+    current = current.copy()
 
     current["Reporting Month"] = (
         current["Dispatch Date"].dt.to_period("M").astype(str)
@@ -147,8 +159,9 @@ def generate_exception_summary(calls: pd.DataFrame) -> pd.DataFrame:
         .sort_values("Call Count", ascending=False)
         .reset_index(drop=True)
     )
-import pandas as pd
 
+
+MISSING_F26 = "MISSING ACTIVE ALERT F26"
 
 EXCEPTION_COLUMNS = [
     "Exception Type",
@@ -159,6 +172,10 @@ EXCEPTION_COLUMNS = [
     "Details",
     "Geographic Verification",
     "Covering Agency",
+    "Source Row",
+    "Dispatch Date Source",
+    "Original Active Alert Received",
+    "Original Ops Dispatch Date",
 ]
 
 
@@ -167,6 +184,11 @@ def generate_exception_records(
     reconciliation_results: dict | None = None,
 ) -> pd.DataFrame:
     """Build an actionable, row-level register of reconciliation exceptions."""
+
+    settings = load_config()["files"]
+    received_column = settings["active_alert_received_column"]
+    ops_date_column = settings["ops_report_dispatch_date_column"]
+    ops_agency_column = settings["ops_report_covering_column"]
 
     rows = []
 
@@ -194,7 +216,7 @@ def generate_exception_records(
                 address if address is not None
                 else record.get("Active Alert Address",
                      record.get("address",
-                     record.get("Incident Location", "")))
+                     record.get("Incident Street Address - eScene.15", "")))
             ),
             "Dispatch Date": (
                 dispatch_date if dispatch_date is not None
@@ -204,38 +226,24 @@ def generate_exception_records(
             "Geographic Verification": record.get(
                 "Geographic Verification", ""
             ),
-            "Covering Agency": record.get("Covering Agency", ""),
+            "Covering Agency": record.get(
+                "Covering Agency", record.get(ops_agency_column, "")
+            ),
+            "Source Row": record.get("Source Row", ""),
+            "Dispatch Date Source": record.get("Dispatch Date Source", ""),
+            "Original Active Alert Received": record.get(
+                "Original Active Alert Received",
+                record.get(received_column, ""),
+            ),
+            "Original Ops Dispatch Date": record.get(
+                "Original Ops Dispatch Date",
+                record.get(ops_date_column, ""),
+            ),
         })
 
     for _, call in calls.iterrows():
         record = call.to_dict()
         fnumber = record.get("Fnumber", "")
-
-        if record.get("Call Log Fnumber Status") == (
-            "MISSING FNUMBER - MANUAL REVIEW"
-        ):
-            add_exception(
-                "MISSING FNUMBER",
-                "Call Log",
-                record,
-                "Call Log record has no Fnumber.",
-            )
-
-        if record.get("Active Alert Match") != "MATCHED":
-            add_exception(
-                "ACTIVE ALERT MATCH FAILURE",
-                "Call Log / Active Alert",
-                record,
-                str(record.get("Active Alert Match", "No match")),
-            )
-
-        if bool(record.get("Call Log Duplicate", False)):
-            add_exception(
-                "DUPLICATE CALL LOG FNUMBER",
-                "Call Log",
-                record,
-                "This Fnumber occurs multiple times. Every call row is retained.",
-            )
 
         if bool(record.get("Active Alert Duplicate", False)):
             add_exception(
@@ -245,12 +253,25 @@ def generate_exception_records(
                 "Multiple Active Alert records share this Fnumber.",
             )
 
+        if record.get("Date Recovery Status") == DATE_REVIEW_STATUS:
+            add_exception(
+                "DATE REVIEW REQUIRED",
+                "Active Alert",
+                record,
+                "Neither Active Alert nor a unique Ops Report match has a "
+                "usable date. Excluded from official totals.",
+            )
+
         if record.get("Ops Report Match") != "MATCHED":
             add_exception(
                 "OPS REPORT MATCH FAILURE",
                 "Ops Report",
                 record,
-                str(record.get("Ops Report Match", "Unknown")),
+                " - ".join(
+                    str(record[key])
+                    for key in ("Ops Report Match", "Ops Match Detail")
+                    if record.get(key)
+                ) or "Unknown",
             )
 
         if record.get("Geographic Verification") != "VERIFIED":
@@ -278,11 +299,12 @@ def generate_exception_records(
 
         for _, source_row in frame.iterrows():
             record = source_row.to_dict()
+            reason = str(record.get("Review Reason", exception_type))
             add_exception(
-                exception_type,
+                reason if reason == MISSING_F26 else exception_type,
                 source,
                 record,
-                str(record.get("Review Reason", exception_type)),
+                reason,
             )
 
     return pd.DataFrame(rows, columns=EXCEPTION_COLUMNS)

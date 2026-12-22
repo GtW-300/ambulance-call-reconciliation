@@ -1,10 +1,10 @@
-﻿import pandas as pd
+import pandas as pd
 from openpyxl import load_workbook
 
 from src.reports.excel_report import generate_excel_report
 
 
-def test_excel_report_creates_all_four_sheets(tmp_path):
+def test_excel_report_creates_all_sheets(tmp_path):
     calls = pd.DataFrame([
         {
             "Fnumber": "1001",
@@ -13,6 +13,11 @@ def test_excel_report_creates_all_four_sheets(tmp_path):
             "Geographic Verification": "VERIFIED",
             "Covering Agency": "",
             "Dispatch Date": "2026-01-05",
+            "Dispatch Date Source": "Active Alert received",
+            "Original Active Alert Received": "2026-01-05 10:30:00",
+            "Original Ops Dispatch Date": "2026-01-05 10:25:00",
+            "Original Dispatch Date": "2026-01-05",
+            "Date Recovery Status": "SOURCE DATE AVAILABLE",
         },
         {
             "Fnumber": "1002",
@@ -68,10 +73,34 @@ def test_excel_report_creates_all_four_sheets(tmp_path):
         "Verified Call Records",
         "Exceptions",
         "Outside Service Area",
+        "All Active Alert Records",
     ]
+    assert workbook["All Active Alert Records"].max_row == 4
 
     verified_sheet = workbook["Verified Call Records"]
     assert verified_sheet.max_row == 2
+
+    verified_headers = {
+        cell.value: cell.column
+        for cell in verified_sheet[1]
+    }
+    assert "Dispatch Date Source" in verified_headers
+    assert "Original Active Alert Received" in verified_headers
+    assert "Original Ops Dispatch Date" in verified_headers
+    assert "Date Recovery Status" in verified_headers
+
+    assert (
+        verified_sheet.cell(
+            2, verified_headers["Dispatch Date Source"]
+        ).value
+        == "Active Alert received"
+    )
+    assert (
+        verified_sheet.cell(
+            2, verified_headers["Original Active Alert Received"]
+        ).value
+        == "2026-01-05 10:30:00"
+    )
 
     outside_sheet = workbook["Outside Service Area"]
     assert outside_sheet.max_row == 2

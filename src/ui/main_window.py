@@ -9,7 +9,7 @@ from tkinter import filedialog, messagebox
 import customtkinter as ctk
 from PIL import Image
 
-from src.core.application_service import process_import
+from src.core.application_service import process_import, DateReviewCancelled
 from src.core.resource_paths import resource_path
 from src.processors.call_log_processor import load_call_log
 from src.processors.active_alert_processor import load_active_alert
@@ -289,15 +289,231 @@ class AmbulanceReconciliationApp(ctk.CTk):
                 ops_report=ops_report,
                 source_files=source_files,
                 output_path=output_path,
+                date_review_callback=self._request_date_review,
             )
 
             self.after(0, lambda: self._processing_succeeded(result))
+
+        except DateReviewCancelled:
+            self.after(0, self._processing_cancelled)
 
         except Exception as error:
             error_message = str(error)
             self.after(0, lambda: self._processing_failed(error_message))
 
+    def _request_date_review(self, review_records):
+        """
+        Display date review on the Tkinter main thread.
+
+        The import worker waits for the user's decision. The UI remains
+        responsive because the dialog runs in the main event loop.
+        """
+        completed = threading.Event()
+        decision = {"dates": None}
+
+        def show_review():
+            dialog = ctk.CTkToplevel(self)
+            dialog.title("Dispatch Date Review")
+            dialog.geometry("850x680")
+            dialog.minsize(700, 500)
+            dialog.transient(self)
+            dialog.grab_set()
+
+            container = ctk.CTkFrame(dialog, fg_color="transparent")
+            container.pack(fill="both", expand=True, padx=22, pady=18)
+
+            ctk.CTkLabel(
+                container,
+                text="Dispatch Date Review",
+                font=ctk.CTkFont(size=23, weight="bold"),
+                text_color=GFAC_BLUE,
+            ).pack(anchor="w", pady=(0, 5))
+
+            ctk.CTkLabel(
+                container,
+                text=(
+                    f"{len(review_records)} date(s) need attention. "
+                    "Enter a date only when you can confirm it. Records left "
+                    "blank stay flagged and are excluded from official totals."
+                ),
+                wraplength=780,
+                justify="left",
+                text_color=NAVY_TEXT,
+            ).pack(anchor="w", pady=(0, 14))
+
+            scroll = ctk.CTkScrollableFrame(
+                container,
+                fg_color=OXFORD_WHITE,
+                corner_radius=10,
+            )
+            scroll.pack(fill="both", expand=True)
+
+            entries = {}
+
+            for _, record in review_records.iterrows():
+                row_number = int(record["Source Row"])
+                original = str(record["Original Date"]) or "(blank)"
+                ops_original = (
+                    str(record.get("Original Ops Date", "") or "")
+                    or "(none) " + str(record.get("Ops Match Detail", "") or "")
+                )
+                fnumber = str(record.get("Fnumber", "") or "") or "(missing)"
+                address = str(record.get("Address", "") or "") or "(missing)"
+                issue = str(record["Issue"])
+                suggestion = str(record.get("AI Suggested Date", "") or "")
+                explanation = str(record.get("AI Explanation", "") or "")
+
+                card = ctk.CTkFrame(
+                    scroll,
+                    fg_color=WHITE,
+                    corner_radius=9,
+                    border_width=1,
+                    border_color=BORDER_COLOR,
+                )
+                card.pack(fill="x", padx=7, pady=7)
+
+                ctk.CTkLabel(
+                    card,
+                    text=f"Source row {row_number}  |  {issue}",
+                    font=ctk.CTkFont(size=14, weight="bold"),
+                    text_color=GFAC_BLUE,
+                ).pack(anchor="w", padx=13, pady=(11, 3))
+
+                ctk.CTkLabel(
+                    card,
+                    text=(
+                        f"F26: {fnumber}  |  Address: {address}\n"
+                        f"Active Alert received: {original}\n"
+                        f"Ops Report date: {ops_original}"
+                    ),
+                    text_color=NAVY_TEXT,
+                    wraplength=760,
+                    justify="left",
+                ).pack(anchor="w", padx=13, pady=3)
+
+                if suggestion:
+                    ctk.CTkLabel(
+                        card,
+                        text=f"AI suggestion, not confirmed: {suggestion}",
+                        text_color=GFAC_BLUE,
+                        wraplength=760,
+                        justify="left",
+                    ).pack(anchor="w", padx=13, pady=3)
+
+                if explanation:
+                    ctk.CTkLabel(
+                        card,
+                        text=f"AI explanation: {explanation}",
+                        text_color=SECONDARY_TEXT,
+                        wraplength=760,
+                        justify="left",
+                    ).pack(anchor="w", padx=13, pady=3)
+
+                ctk.CTkLabel(
+                    card,
+                    text="Approved dispatch date (YYYY-MM-DD):",
+                    text_color=NAVY_TEXT,
+                ).pack(anchor="w", padx=13, pady=(8, 3))
+
+                entry = ctk.CTkEntry(
+                    card,
+                    width=250,
+                    placeholder_text="YYYY-MM-DD, or leave blank",
+                )
+                entry.pack(anchor="w", padx=13, pady=(0, 12))
+
+                entries[row_number] = entry
+
+            def cancel_review():
+                decision["dates"] = None
+                dialog.grab_release()
+                dialog.destroy()
+                completed.set()
+
+            def approve_review():
+                approved = {}
+
+                for row_number, entry in entries.items():
+                    value = entry.get().strip()
+
+                    if not value:
+                        continue
+
+                    try:
+                        parsed = datetime.strptime(value, "%Y-%m-%d")
+                        approved[row_number] = parsed.strftime("%Y-%m-%d")
+                    except ValueError:
+                        messagebox.showwarning(
+                            "Date Needs Attention",
+                            (
+                                f"Source row {row_number} does not contain "
+                                "a valid date in YYYY-MM-DD format."
+                            ),
+                            parent=dialog,
+                        )
+                        entry.focus_set()
+                        return
+
+                unresolved = len(entries) - len(approved)
+
+                if unresolved and not messagebox.askyesno(
+                    "Records Without a Date",
+                    (
+                        f"{unresolved} record(s) have no date. They will stay "
+                        "flagged for review and be excluded from official "
+                        "totals.\n\nContinue?"
+                    ),
+                    parent=dialog,
+                ):
+                    return
+
+                decision["dates"] = approved
+                dialog.grab_release()
+                dialog.destroy()
+                completed.set()
+
+            buttons = ctk.CTkFrame(
+                container,
+                fg_color="transparent",
+            )
+            buttons.pack(fill="x", pady=(14, 0))
+
+            ctk.CTkButton(
+                buttons,
+                text="Cancel Import",
+                fg_color=OXFORD_WHITE,
+                hover_color=BORDER_COLOR,
+                text_color=NAVY_TEXT,
+                command=cancel_review,
+            ).pack(side="left")
+
+            ctk.CTkButton(
+                buttons,
+                text="Save Review and Continue",
+                fg_color=GFAC_BLUE,
+                hover_color=BLUE_HOVER,
+                command=approve_review,
+            ).pack(side="right")
+
+            dialog.protocol("WM_DELETE_WINDOW", cancel_review)
+            dialog.focus_force()
+
+        self.after(0, show_review)
+        completed.wait()
+
+        return decision["dates"]
+
+    def _processing_cancelled(self):
+        self.progress.stop()
+        self.progress.set(0)
+        self.process_button.configure(state="normal")
+        self.status_label.configure(
+            text="Import cancelled. No report or history was created.",
+            text_color=GFAC_ORANGE,
+        )
+
     def _processing_succeeded(self, result):
+
         self.progress.stop()
         self.progress.set(0)
         self.process_button.configure(state="normal")

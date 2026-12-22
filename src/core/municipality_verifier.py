@@ -6,12 +6,19 @@ from shapely.geometry import Point
 
 from src.core.config_loader import load_config
 from src.core.resource_paths import resource_path
+from src.core.source_dates import is_blank
+
 GIS_DIRECTORY = resource_path("gis_data")
 
 CHESTER_GIS_FILE = GIS_DIRECTORY / "municipal_boundaries.geojson"
 DELAWARE_GIS_FILE = GIS_DIRECTORY / "delaware_municipal_boundaries.geojson"
 
 MANUAL_REVIEW_MUNICIPALITIES = {"Chadds Ford"}
+
+OUTSIDE_AREA_STATUSES = (
+    "OUTSIDE APPROVED SERVICE AREA",
+    "OUTSIDE AVAILABLE COUNTY BOUNDARIES",
+)
 
 MUNICIPALITY_NAME_MAP = {
     "west chester borough": "West Chester",
@@ -98,7 +105,7 @@ def verify_coordinates(
 ) -> dict:
     """Identify the municipality containing a coordinate pair."""
 
-    if latitude is None or longitude is None:
+    if is_blank(latitude) or is_blank(longitude):
         return {"municipality": None, "status": "MISSING COORDINATES"}
 
     try:

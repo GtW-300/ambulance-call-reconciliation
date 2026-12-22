@@ -9,6 +9,9 @@ def create_test_csv(path, columns=None):
         columns = {
             "EMS Response Number - eResponse.04": ["00123", "00124"],
             "Covering Other EMS Agency": ["Example EMS", ""],
+            "Unit Notified by Dispatch Date/Time - eTimes.03": [
+                "2026-10-01 01:26:29", "",
+            ],
         }
 
     pd.DataFrame(columns).to_csv(path, index=False)

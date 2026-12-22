@@ -8,6 +8,7 @@ def create_test_workbook(path, columns=None):
     if columns is None:
         columns = {
             "cad_code": ["00123", "00124"],
+            "received": ["10/01/2026 01:26:29 EDT", ""],
             "address": ["10 Main Street", "20 Oak Avenue"],
             "city": ["West Chester", "Downingtown"],
             "state": ["PA", "PA"],
@@ -46,6 +47,7 @@ def test_missing_required_column(tmp_path):
 
     columns = {
         "cad_code": ["00123"],
+        "received": ["10/01/2026 01:26:29 EDT"],
         "address": ["10 Main Street"],
         "city": ["West Chester"],
         "state": ["PA"],
@@ -55,6 +57,31 @@ def test_missing_required_column(tmp_path):
     create_test_workbook(workbook, columns=columns)
 
     with pytest.raises(ValueError, match="lon"):
+        load_active_alert(workbook)
+
+
+def test_source_text_is_loaded_exactly(tmp_path):
+    workbook = tmp_path / "test_active_alert.xlsx"
+    create_test_workbook(workbook)
+
+    dataframe = load_active_alert(workbook)
+
+    assert dataframe["received"].tolist() == ["10/01/2026 01:26:29 EDT", ""]
+
+
+def test_missing_received_column_is_reported(tmp_path, monkeypatch):
+    monkeypatch.setattr(
+        "src.processors.ai_header_mapper.load_ai_settings",
+        lambda: {"enabled": False},
+    )
+    workbook = tmp_path / "test_active_alert.xlsx"
+    create_test_workbook(workbook, columns={
+        "cad_code": ["00123"], "address": ["10 Main Street"],
+        "city": ["West Chester"], "state": ["PA"],
+        "lat": ["39.9600"], "lon": ["-75.6050"],
+    })
+
+    with pytest.raises(ValueError, match="received"):
         load_active_alert(workbook)
 
 

@@ -1,4 +1,4 @@
-﻿
+
 import pandas as pd
 
 from src.reports.report_generator import (
@@ -130,7 +130,7 @@ def test_exception_summary():
 
     assert manual_review["Call Count"] == 1
 
-def test_detailed_exception_register_includes_call_level_issues():
+def test_detailed_exception_register_ignores_obsolete_call_log_checks():
     from src.reports.report_generator import generate_exception_records
 
     calls = pd.DataFrame([
@@ -138,7 +138,7 @@ def test_detailed_exception_register_includes_call_level_issues():
             "Fnumber": "1001",
             "Active Alert Address": "123 MAIN ST",
             "Dispatch Date": "2026-01-05",
-            "Active Alert Match": "MATCHED",
+            "Active Alert Match": "MASTER RECORD",
             "Call Log Duplicate": True,
             "Active Alert Duplicate": False,
             "Ops Report Match": "MATCHED",
@@ -149,7 +149,7 @@ def test_detailed_exception_register_includes_call_level_issues():
             "Fnumber": "1002",
             "Active Alert Address": "456 OAK RD",
             "Dispatch Date": "2026-01-06",
-            "Active Alert Match": "NO ACTIVE ALERT MATCH",
+            "Active Alert Match": "MASTER RECORD",
             "Call Log Duplicate": False,
             "Active Alert Duplicate": False,
             "Ops Report Match": "UNKNOWN - MANUAL REVIEW",
@@ -161,11 +161,15 @@ def test_detailed_exception_register_includes_call_level_issues():
     exceptions = generate_exception_records(calls)
     types = set(exceptions["Exception Type"])
 
-    assert "DUPLICATE CALL LOG FNUMBER" in types
-    assert "ACTIVE ALERT MATCH FAILURE" in types
+    # Call Log matching and duplicate status are not reconciliation exceptions.
+    assert "DUPLICATE CALL LOG FNUMBER" not in types
+    assert "ACTIVE ALERT MATCH FAILURE" not in types
+
+    # Actual Ops Report and geographic issues remain reportable.
     assert "OPS REPORT MATCH FAILURE" in types
     assert "GEOGRAPHIC REVIEW" in types
-    assert "1001" in exceptions["Fnumber"].values
+
+    assert "1001" not in exceptions["Fnumber"].values
     assert "1002" in exceptions["Fnumber"].values
 
 
@@ -225,3 +229,29 @@ def test_detailed_exception_register_empty_when_everything_is_verified():
 
     assert exceptions.empty
     assert "Exception Type" in exceptions.columns
+
+
+
+def test_mixed_date_formats_are_included_in_monthly_totals():
+    calls = make_calls()
+    calls.loc[0, "Dispatch Date"] = "1/5/2026"
+    calls.loc[1, "Dispatch Date"] = "2026-01-10"
+
+    summary = generate_municipality_summary(calls)
+
+    january = summary[
+        (summary["Municipality"] == "West Goshen")
+        & (summary["Reporting Month"] == "2026-01")
+    ].iloc[0]
+
+    assert january["Monthly Calls"] == 2
+
+
+def test_invalid_dispatch_date_stops_official_reporting():
+    import pytest
+
+    calls = make_calls()
+    calls.loc[0, "Dispatch Date"] = "not-a-date"
+
+    with pytest.raises(ValueError, match="invalid Dispatch Date"):
+        generate_municipality_summary(calls)

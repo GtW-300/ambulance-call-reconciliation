@@ -1,9 +1,11 @@
-﻿
+
 import json
 import sqlite3
 from pathlib import Path
 
 import pandas as pd
+
+from src.core.source_dates import pending_date_review
 
 
 DATABASE_DIRECTORY = (
@@ -80,9 +82,10 @@ def validate_calls(calls):
     if calls.empty:
         raise ValueError("Cannot import an empty call dataset.")
 
-    dates = pd.to_datetime(calls["Dispatch Date"], errors="coerce")
+    dates = pd.to_datetime(calls["Dispatch Date"], errors="coerce", format="mixed")
 
-    if dates.isna().any():
+    # Records flagged for date review are kept, but never with a bad date.
+    if (dates.isna() & ~pending_date_review(calls)).any():
         raise ValueError(
             "Every imported call must have a valid Dispatch Date."
         )
@@ -127,7 +130,8 @@ def save_import(
     Save one complete three-file processing batch.
 
     A batch may contain calls from multiple reporting months.
-    Every Call Log row is preserved, including duplicate Fnumbers.
+    Every reconciled Active Alert master record is preserved, including
+    duplicate Fnumbers, records awaiting date review, and all audit fields.
     """
     validate_calls(calls)
     initialize_database(database_path)
@@ -207,7 +211,7 @@ def replace_reporting_month(
     """
     validate_calls(calls)
 
-    dates = pd.to_datetime(calls["Dispatch Date"], errors="coerce")
+    dates = pd.to_datetime(calls["Dispatch Date"], errors="coerce", format="mixed")
     call_months = dates.dt.to_period("M").astype(str)
 
     if not call_months.eq(reporting_month).all():

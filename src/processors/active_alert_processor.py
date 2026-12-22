@@ -23,10 +23,12 @@ def load_active_alert(file_path):
         file_path,
         sheet_name="Worksheet",
         dtype=str,
+        keep_default_na=False,
     )
 
     required_columns = [
         file_settings["active_alert_fnumber_column"],
+        file_settings["active_alert_received_column"],
         file_settings["active_alert_address_column"],
         "city",
         "state",

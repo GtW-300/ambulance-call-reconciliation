@@ -1,4 +1,3 @@
-
 import hashlib
 from pathlib import Path
 
@@ -6,6 +5,8 @@ import geopandas as gpd
 import pandas as pd
 
 from src.core.pipeline import process_ambulance_records
+from src.core.date_recovery import analyze_dispatch_dates, _validate_ai_date
+from src.core.source_dates import is_blank
 from src.database.history import (
     get_historical_calls,
     save_import,
@@ -17,6 +18,10 @@ from src.reports.report_generator import (
     generate_exception_records,
 )
 from src.reports.excel_report import generate_excel_report
+
+
+class DateReviewCancelled(Exception):
+    """Raised when the user cancels date recovery review."""
 
 
 REQUIRED_SOURCE_FILES = {
@@ -66,12 +71,18 @@ def process_import(
     database_path: str | Path | None = None,
     boundaries: gpd.GeoDataFrame | None = None,
     address_reference: gpd.GeoDataFrame | None = None,
+    date_review_callback=None,
 ) -> dict:
     """
-    Process one three-file import and generate its historical report.
+    Process one three-file import.
 
-    Duplicate imports are rejected before processing or report creation.
-    The report is generated before the current calls are saved.
+    Active Alert is the master population. Reconciliation assigns dates
+    from Active Alert received, with a unique Ops Report fallback.
+    Call Log dates are never used.
+
+    Any remaining missing or invalid master dates require human review.
+    The reviewer may leave a date blank. That record is still reported and
+    saved, stays flagged for review, and is excluded from official totals.
     """
 
     source_hash = calculate_source_hash(source_files)
@@ -82,6 +93,8 @@ def process_import(
             "No new report was generated."
         )
 
+    # Reconcile first. This establishes the master records and applies
+    # the approved Active Alert -> Ops Report date-source priority.
     results = process_ambulance_records(
         call_log=call_log,
         active_alert=active_alert,
@@ -90,10 +103,80 @@ def process_import(
         address_reference=address_reference,
     )
 
-    calls = results["reconciled_calls"]
+    calls = results["reconciled_calls"].copy(deep=True)
 
     if calls.empty:
         raise ValueError("The reconciliation produced no call records.")
+
+    # Date recovery applies only to reconciled Active Alert master records.
+    # Call Log dates are deliberately not inspected.
+    date_analysis = analyze_dispatch_dates(calls)
+    date_review_records = date_analysis["review_records"]
+
+    for column in (
+        "Original Dispatch Date",
+        "AI Suggested Date",
+        "Date Review Reason",
+    ):
+        if column not in calls.columns:
+            calls[column] = ""
+
+    calls["Original Dispatch Date"] = calls["Dispatch Date"].copy()
+
+    missing_original_date = calls["Original Dispatch Date"].map(is_blank)
+    calls.loc[missing_original_date, "Original Dispatch Date"] = calls.loc[
+        missing_original_date, "Original Active Alert Received"
+    ]
+
+    if not date_review_records.empty:
+        if date_review_callback is None:
+            raise ValueError(
+                f"{len(date_review_records)} Active Alert master record(s) "
+                "have no usable date and require review."
+            )
+
+        approved_dates = date_review_callback(
+            date_review_records.copy(deep=True)
+        )
+
+        if approved_dates is None:
+            raise DateReviewCancelled(
+                "Date review was cancelled. No report or history was created."
+            )
+
+        if not isinstance(approved_dates, dict):
+            raise ValueError(
+                "Date review must return a dictionary of approved dates."
+            )
+
+        for _, review in date_review_records.iterrows():
+            row_number = int(review["Source Row"])
+            entered_date = approved_dates.get(row_number)
+
+            # F26 can be blank or duplicated, so only Source Row is used.
+            target = calls["Source Row"].eq(row_number)
+
+            calls.loc[target, "Date Review Reason"] = review["Issue"]
+            calls.loc[target, "AI Suggested Date"] = review[
+                "AI Suggested Date"
+            ]
+
+            if is_blank(entered_date):
+                continue
+
+            approved_date = _validate_ai_date(entered_date)
+
+            if approved_date is None:
+                raise ValueError(
+                    "Date review has an invalid date for "
+                    f"Active Alert row {row_number}. Use YYYY-MM-DD."
+                )
+
+            calls.loc[target, "Dispatch Date"] = approved_date
+            calls.loc[target, "Dispatch Date Source"] = (
+                "MANUAL REVIEW APPROVAL"
+            )
+            calls.loc[target, "Date Recovery Status"] = "MANUALLY CORRECTED"
 
     historical_calls = get_historical_calls(database_path)
 
@@ -119,6 +202,8 @@ def process_import(
         database_path=database_path,
     )
 
+    results["reconciled_calls"] = calls
+
     return {
         **results,
         "summary": summary,
@@ -127,4 +212,5 @@ def process_import(
         "report_path": report_path,
         "batch_id": batch_id,
         "source_hash": source_hash,
+        "date_review_records": date_review_records,
     }

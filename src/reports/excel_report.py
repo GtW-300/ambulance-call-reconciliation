@@ -4,6 +4,35 @@ import pandas as pd
 from openpyxl.styles import Font, PatternFill, Alignment
 from openpyxl.utils import get_column_letter
 
+from src.core.municipality_verifier import OUTSIDE_AREA_STATUSES
+
+
+MASTER_COLUMNS = [
+    "Source Row",
+    "Fnumber",
+    "Active Alert Address",
+    "Active Alert City",
+    "Active Alert State",
+    "Active Alert Latitude",
+    "Active Alert Longitude",
+    "Dispatch Date",
+    "Dispatch Date Source",
+    "Date Recovery Status",
+    "Original Active Alert Received",
+    "Original Ops Dispatch Date",
+    "Date Review Reason",
+    "Active Alert Match",
+    "Active Alert Duplicate",
+    "Ops Report Match",
+    "Ops Report Duplicate",
+    "Ops Match Detail",
+    "Covering Agency",
+    "Verified Municipality",
+    "Coordinate Verification",
+    "Address Verification",
+    "Geographic Verification",
+]
+
 
 def generate_excel_report(
     calls: pd.DataFrame,
@@ -21,18 +50,23 @@ def generate_excel_report(
         calls["Geographic Verification"] == "VERIFIED"
     ].copy()
 
-    verified_records = pd.DataFrame({
-        "Fnumber": verified.get("Fnumber"),
-        "Address": verified.get("Active Alert Address"),
-        "Municipality": verified.get("Verified Municipality"),
-        "Dispatch Date": verified.get("Dispatch Date"),
-    })
+    verified_columns = [
+        "Fnumber",
+        "Active Alert Address",
+        "Verified Municipality",
+        "Dispatch Date",
+        "Dispatch Date Source",
+        "Original Active Alert Received",
+        "Original Ops Dispatch Date",
+        "Original Dispatch Date",
+        "Date Recovery Status",
+    ]
+    verified_records = verified[
+        [column for column in verified_columns if column in verified.columns]
+    ].rename(columns={"Active Alert Address": "Address"})
 
     outside = calls[
-        calls["Geographic Verification"].isin([
-            "OUTSIDE APPROVED SERVICE AREA",
-            "OUTSIDE AVAILABLE COUNTY BOUNDARIES",
-        ])
+        calls["Geographic Verification"].isin(OUTSIDE_AREA_STATUSES)
     ].copy()
 
     outside_columns = [
@@ -42,12 +76,22 @@ def generate_excel_report(
             "Verified Municipality",
             "Covering Agency",
             "Dispatch Date",
+            "Dispatch Date Source",
+            "Original Active Alert Received",
+            "Original Ops Dispatch Date",
+            "Original Dispatch Date",
+            "Date Recovery Status",
             "Geographic Verification",
         ]
         if column in outside.columns
     ]
 
     outside_records = outside[outside_columns].copy()
+
+    # Every Active Alert row, in source order, with its audit fields.
+    master_records = calls[
+        [column for column in MASTER_COLUMNS if column in calls.columns]
+    ]
 
     exception_sheet = (
         exception_records if exception_records is not None else exceptions
@@ -75,6 +119,12 @@ def generate_excel_report(
         outside_records.to_excel(
             writer,
             sheet_name="Outside Service Area",
+            index=False,
+        )
+
+        master_records.to_excel(
+            writer,
+            sheet_name="All Active Alert Records",
             index=False,
         )
 

@@ -48,6 +48,7 @@ def source_data(tmp_path):
 
     active_alert = pd.DataFrame([{
         "cad_code": "1001",
+        "received": "2026-01-15 10:30:00",
         "address": "123 Main Street",
         "city": "West Chester",
         "state": "PA",
@@ -57,6 +58,7 @@ def source_data(tmp_path):
 
     ops_report = pd.DataFrame([{
         "EMS Response Number - eResponse.04": "1001",
+        "Unit Notified by Dispatch Date/Time - eTimes.03": "2026-01-15 10:25:00",
         "Covering Other EMS Agency": "",
     }])
 
@@ -186,3 +188,110 @@ def test_process_import_rejects_missing_source_file(
 
     with pytest.raises(FileNotFoundError):
         calculate_source_hash(source_files)
+
+
+
+def test_date_recovery_requires_approval_handler(
+    tmp_path,
+    mock_gis,
+    source_data,
+):
+    boundaries, addresses = mock_gis
+    call_log, active_alert, ops_report, source_files = source_data
+    active_alert = active_alert.copy()
+    active_alert.loc[0, "received"] = "unknown date"
+    ops_report = ops_report.copy()
+    ops_report.loc[0, "Unit Notified by Dispatch Date/Time - eTimes.03"] = ""
+
+    with pytest.raises(ValueError, match="require review"):
+        process_import(
+            call_log=call_log,
+            active_alert=active_alert,
+            ops_report=ops_report,
+            source_files=source_files,
+            output_path=tmp_path / "report.xlsx",
+            database_path=tmp_path / "history.db",
+            boundaries=boundaries,
+            address_reference=addresses,
+        )
+
+
+def test_date_recovery_cancellation_stops_import(
+    tmp_path,
+    mock_gis,
+    source_data,
+):
+    from src.core.application_service import DateReviewCancelled
+
+    boundaries, addresses = mock_gis
+    call_log, active_alert, ops_report, source_files = source_data
+    active_alert = active_alert.copy()
+    active_alert.loc[0, "received"] = "unknown date"
+    ops_report = ops_report.copy()
+    ops_report.loc[0, "Unit Notified by Dispatch Date/Time - eTimes.03"] = ""
+
+    with pytest.raises(DateReviewCancelled):
+        process_import(
+            call_log=call_log,
+            active_alert=active_alert,
+            ops_report=ops_report,
+            source_files=source_files,
+            output_path=tmp_path / "report.xlsx",
+            database_path=tmp_path / "history.db",
+            boundaries=boundaries,
+            address_reference=addresses,
+            date_review_callback=lambda records: None,
+        )
+
+    assert not (tmp_path / "report.xlsx").exists()
+
+
+def test_date_recovery_approved_value_is_used(
+    tmp_path,
+    mock_gis,
+    source_data,
+):
+    from src.database.history import get_historical_calls
+
+    boundaries, addresses = mock_gis
+    call_log, active_alert, ops_report, source_files = source_data
+    active_alert = active_alert.copy()
+    active_alert.loc[0, "received"] = "unknown date"
+    ops_report = ops_report.copy()
+    ops_report.loc[0, "Unit Notified by Dispatch Date/Time - eTimes.03"] = ""
+
+    result = process_import(
+        call_log=call_log,
+        active_alert=active_alert,
+        ops_report=ops_report,
+        source_files=source_files,
+        output_path=tmp_path / "report.xlsx",
+        database_path=tmp_path / "history.db",
+        boundaries=boundaries,
+        address_reference=addresses,
+        date_review_callback=lambda records: {
+            2: "2026-01-15"
+        },
+    )
+
+    assert result["reconciled_calls"].iloc[0]["Dispatch Date"] == "2026-01-15"
+    assert (
+        result["reconciled_calls"].iloc[0]["Original Active Alert Received"]
+        == "unknown date"
+    )
+    assert (
+        result["reconciled_calls"].iloc[0]["Dispatch Date Source"]
+        == "MANUAL REVIEW APPROVAL"
+    )
+    assert (
+        result["reconciled_calls"].iloc[0]["Date Recovery Status"]
+        == "MANUALLY CORRECTED"
+    )
+    assert (
+        result["reconciled_calls"].iloc[0]["Date Recovery Status"]
+        == "MANUALLY CORRECTED"
+    )
+
+    history = get_historical_calls(tmp_path / "history.db")
+    assert history.iloc[0]["Dispatch Date"] == "2026-01-15"
+    assert history.iloc[0]["Original Dispatch Date"] == "unknown date"

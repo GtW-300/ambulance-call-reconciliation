@@ -94,3 +94,25 @@ def test_active_alert_address_is_preserved(mock_address_reference):
     result = address_verifier.verify_address(original)
 
     assert result["active_alert_address"] == original
+
+
+def test_city_of_coatesville_uses_its_reporting_name(tmp_path, monkeypatch):
+    import geopandas as gpd
+    from shapely.geometry import Point
+
+    from src.processors import address_verifier
+
+    path = tmp_path / "addresses.geojson"
+    gpd.GeoDataFrame({
+        "FULL_ADDRESS": ["1 MAIN ST", "1 MAIN ST"],
+        "MUNI_NAME_FULL": ["City of Coatesville", "City Of Coatesville"],
+        "COUNTY": ["Chester"] * 2,
+        "STATE": ["PA"] * 2,
+        "ADDR_STATUS": ["Current"] * 2,
+    }, geometry=[Point(-75.8, 39.98)] * 2, crs="EPSG:4326").to_file(path)
+    monkeypatch.setattr(address_verifier, "GIS_FILE", path)
+
+    result = address_verifier.verify_address("1 Main Street")
+
+    assert result["municipality"] == "Coatesville"
+    assert result["status"] == "ADDRESS MATCHED"

@@ -20,6 +20,11 @@ def sample_calls():
             "Geographic Verification": "VERIFIED",
             "Covering Agency": "",
             "Ops Report Match": "MATCH",
+            "Dispatch Date Source": "Active Alert received",
+            "Original Active Alert Received": "2026-01-05 10:30:00",
+            "Original Ops Dispatch Date": "2026-01-05 10:25:00",
+            "Original Dispatch Date": "2026-01-05",
+            "Date Recovery Status": "SOURCE DATE AVAILABLE",
         },
         {
             "Fnumber": "1001",
@@ -29,6 +34,11 @@ def sample_calls():
             "Geographic Verification": "VERIFIED",
             "Covering Agency": "",
             "Ops Report Match": "MATCH",
+            "Dispatch Date Source": "MANUAL REVIEW APPROVAL",
+            "Original Active Alert Received": "invalid source date",
+            "Original Ops Dispatch Date": "",
+            "Original Dispatch Date": "invalid source date",
+            "Date Recovery Status": "MANUALLY CORRECTED",
         },
     ])
 
@@ -150,6 +160,49 @@ def test_invalid_dates_are_rejected(tmp_path):
     calls = sample_calls()
     calls.loc[0, "Dispatch Date"] = "not-a-date"
 
-    with pytest.warns(UserWarning):
-        with pytest.raises(ValueError):
-            save_import(calls, "invalid-date-hash", database)
+    with pytest.raises(ValueError, match="valid Dispatch Date"):
+        save_import(calls, "invalid-date-hash", database)
+
+
+
+def test_mixed_date_formats_can_be_saved(tmp_path):
+    database = tmp_path / "mixed-dates.db"
+    calls = sample_calls()
+
+    calls.loc[0, "Dispatch Date"] = "1/5/2026"
+    calls.loc[1, "Dispatch Date"] = "2026-01-06"
+
+    save_import(calls, "mixed-date-hash", database)
+
+    history = get_historical_calls(database)
+
+    assert len(history) == 2
+    parsed = pd.to_datetime(history["Dispatch Date"], format="mixed")
+    assert parsed.dt.to_period("M").astype(str).tolist() == [
+        "2026-01",
+        "2026-01",
+    ]
+
+def test_date_audit_fields_survive_history_round_trip(tmp_path):
+    database = tmp_path / "audit-history.db"
+    calls = sample_calls()
+
+    save_import(calls, "audit-round-trip", database)
+    history = get_historical_calls(database)
+
+    assert history.loc[0, "Dispatch Date Source"] == "Active Alert received"
+    assert (
+        history.loc[0, "Original Active Alert Received"]
+        == "2026-01-05 10:30:00"
+    )
+    assert (
+        history.loc[0, "Original Ops Dispatch Date"]
+        == "2026-01-05 10:25:00"
+    )
+    assert history.loc[1, "Dispatch Date Source"] == "MANUAL REVIEW APPROVAL"
+    assert (
+        history.loc[1, "Original Active Alert Received"]
+        == "invalid source date"
+    )
+    assert history.loc[1, "Date Recovery Status"] == "MANUALLY CORRECTED"
+

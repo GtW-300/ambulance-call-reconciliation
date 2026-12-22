@@ -3,7 +3,6 @@
 import pandas as pd
 
 from src.core.config_loader import load_config
-from src.processors.header_mapper import map_headers
 from src.processors.header_review import (
     map_headers_with_ai_review,
     format_header_error,
@@ -32,6 +31,7 @@ def load_ops_report(file_path):
     required_columns = [
         file_settings["ops_report_fnumber_column"],
         file_settings["ops_report_covering_column"],
+        file_settings["ops_report_dispatch_date_column"],
     ]
 
     dataframe = map_headers_with_ai_review(

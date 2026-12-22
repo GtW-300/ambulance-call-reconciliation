@@ -14,10 +14,12 @@
         "call_log_fnumber_column": "Incident Number",
         "call_log_address_column": "Incident Location",
         "active_alert_fnumber_column": "cad_code",
+        "active_alert_received_column": "received",
         "active_alert_address_column": "address",
         "active_alert_latitude_column": "lat",
         "active_alert_longitude_column": "lon",
         "ops_report_fnumber_column": "EMS Response Number - eResponse.04",
+        "ops_report_dispatch_date_column": "Unit Notified by Dispatch Date/Time - eTimes.03",
         "ops_report_covering_column": "Covering Other EMS Agency"
     },
     "reporting": {

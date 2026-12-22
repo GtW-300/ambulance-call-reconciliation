@@ -72,14 +72,19 @@ def test_address_coordinate_disagreement_requires_review(mock_gis):
     )
 
 
-def test_unmatched_active_alert_requires_review(mock_gis):
+@pytest.mark.parametrize("match_status", [
+    "MASTER RECORD",
+    "MISSING F26 - MANUAL REVIEW",
+    "DUPLICATE ACTIVE ALERT - MANUAL REVIEW",
+])
+def test_f26_status_does_not_affect_geography(mock_gis, match_status):
     call = make_call()
-    call.loc[0, "Active Alert Match"] = "NO ACTIVE ALERT MATCH"
+    call.loc[0, "Active Alert Match"] = match_status
 
     result = geographic_verification.verify_call_geography(call)
 
     assert result.iloc[0]["Geographic Verification"] == (
-        "MANUAL REVIEW - ACTIVE ALERT MATCH REQUIRED"
+        "VERIFIED"
     )
 
 
@@ -107,6 +112,35 @@ def test_chadds_ford_requires_manual_review(mock_gis):
     )
 
 
+def test_outside_statuses_are_kept_for_the_outside_sheet(mock_gis):
+    boundaries, _ = mock_gis
+    call = make_call()
+
+    boundaries.loc[0, "REPORTING_MUNICIPALITY"] = "Unapproved Place"
+    result = geographic_verification.verify_call_geography(call)
+    assert result.iloc[0]["Geographic Verification"] == (
+        "OUTSIDE APPROVED SERVICE AREA"
+    )
+
+    call.loc[0, "Active Alert Latitude"] = "41.0"
+    result = geographic_verification.verify_call_geography(call)
+    assert result.iloc[0]["Geographic Verification"] == (
+        "OUTSIDE AVAILABLE COUNTY BOUNDARIES"
+    )
+    assert result.iloc[0]["Verified Municipality"] is None
+
+
+@pytest.mark.parametrize("blank", ["", "  ", None, float("nan")])
+def test_blank_coordinates_are_reported_as_missing(mock_gis, blank):
+    call = make_call()
+    call["Active Alert Latitude"] = pd.Series([blank], dtype=object)
+
+    result = geographic_verification.verify_call_geography(call)
+
+    assert result.iloc[0]["Coordinate Verification"] == "MISSING COORDINATES"
+    assert result.iloc[0]["Geographic Verification"] != "VERIFIED"
+
+
 def test_original_active_alert_address_is_preserved(mock_gis):
     call = make_call()
     original = call.loc[0, "Active Alert Address"]
@@ -114,3 +148,4 @@ def test_original_active_alert_address_is_preserved(mock_gis):
     result = geographic_verification.verify_call_geography(call)
 
     assert result.iloc[0]["Active Alert Address"] == original
+

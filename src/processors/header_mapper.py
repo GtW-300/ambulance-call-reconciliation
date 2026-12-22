@@ -34,6 +34,11 @@ HEADER_ALIASES = {
             "FNumber",
             "F Number",
         ],
+        "received": [
+            "Received Date",
+            "Date Received",
+            "Received Date/Time",
+        ],
         "address": [
             "Incident Address",
             "Street Address",

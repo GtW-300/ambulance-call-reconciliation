@@ -2,6 +2,7 @@
 import geopandas as gpd
 
 from src.core.municipality_verifier import (
+    OUTSIDE_AREA_STATUSES,
     load_municipality_boundaries,
     verify_coordinates,
 )
@@ -17,16 +18,19 @@ def verify_call_geography(
     address_reference: gpd.GeoDataFrame | None = None,
 ) -> pd.DataFrame:
     """
-    Verify each reconciled call using coordinates and an
-    independent offline address-point reference.
+    Verify each Active Alert master record using its own coordinates
+    and an independent offline address-point reference.
 
-    GIS datasets are loaded once per processing run and reused.
-    Active Alert remains the authoritative incident address.
+    F26 matching status does not determine geographic eligibility.
     """
 
     result = reconciled_calls.copy()
 
-    required_columns = {"Active Alert Match"}
+    required_columns = {
+        "Active Alert Address",
+        "Active Alert Latitude",
+        "Active Alert Longitude",
+    }
 
     missing = required_columns - set(result.columns)
 
@@ -48,15 +52,6 @@ def verify_call_geography(
     verification_statuses = []
 
     for _, call in result.iterrows():
-
-        if call["Active Alert Match"] != "MATCHED":
-            municipalities.append(None)
-            coordinate_statuses.append("NOT VERIFIED - ACTIVE ALERT MATCH REQUIRED")
-            address_municipalities.append(None)
-            address_statuses.append("NOT VERIFIED - ACTIVE ALERT MATCH REQUIRED")
-            verification_statuses.append("MANUAL REVIEW - ACTIVE ALERT MATCH REQUIRED")
-            continue
-
         coordinate_result = verify_coordinates(
             call["Active Alert Latitude"],
             call["Active Alert Longitude"],
@@ -65,7 +60,7 @@ def verify_call_geography(
 
         address_result = verify_address(
             call["Active Alert Address"],
-            address_reference=address_reference,
+            address_reference,
         )
 
         coordinate_municipality = coordinate_result["municipality"]
@@ -76,6 +71,9 @@ def verify_call_geography(
 
         if coordinate_status == "MANUAL MUNICIPALITY REVIEW":
             final_status = "MANUAL MUNICIPALITY REVIEW"
+
+        elif coordinate_status in OUTSIDE_AREA_STATUSES:
+            final_status = coordinate_status
 
         elif coordinate_status != "VERIFIED BY COORDINATES":
             final_status = "MANUAL REVIEW - COORDINATE VERIFICATION"
