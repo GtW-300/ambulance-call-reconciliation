@@ -36,7 +36,7 @@ The application uses the calendar date the source displays. `EDT`, `EST`, and th
 
 Original source values are stored unchanged beside the normalized date. Dates are never inferred from neighboring records.
 
-A reviewer may leave a date blank. The record is still reported and saved, stays flagged `DATE REVIEW REQUIRED`, and is excluded from official totals. Local AI reads up to 50 unrecognized date texts per import. A suggestion is discarded unless it restates the month, day, and year in the text, and it is used only when the reviewer clicks it or types it in.
+A reviewer may leave a date blank. The record is still reported and saved, stays flagged `DATE REVIEW REQUIRED`, and is excluded from official totals. Local AI reads up to 50 unrecognized date texts per import. A suggestion is discarded unless it restates the month, day, and year in the text, and it is used only when the reviewer accepts it in the Review Center.
 
 ## Geographic Verification
 
@@ -71,7 +71,7 @@ When a newer import replaces a call, its decisions carry over only if the F26, r
 
 The same three files can be imported only once under the same counting rules. When the rules change, `RULES_VERSION` is raised, and the same files can be imported again. That import replaces the earlier one completely.
 
-Each import saves every record with all its fields. The same three files cannot be imported twice. When files overlap an earlier import, the newest import replaces the earlier copy of each call, so it is not counted twice. The replaced copy stays in the database, marked with the import that replaced it, and is left out of totals.
+Each import saves every record with all its fields. When files overlap an earlier import, the newest import replaces the earlier copy of each call, so it is not counted twice. The replaced copy stays in the database, marked with the import that replaced it, and is left out of totals.
 
 Copies are matched by exact F26. If either copy has no F26, the received text and address must both match. Entries within one import never replace each other. A call that the newer files do not contain keeps its earlier record.
 
