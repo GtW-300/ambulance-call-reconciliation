@@ -289,6 +289,14 @@ def generate_exception_records(
                 str(record.get("Geographic Verification", "Unknown")),
             )
 
+        elif record.get("Location Review Note"):
+            add_exception(
+                "LOCATION CHECK - COUNTED",
+                "Geographic Verification",
+                record,
+                record["Location Review Note"],
+            )
+
     results = reconciliation_results or {}
 
     source_exceptions = [

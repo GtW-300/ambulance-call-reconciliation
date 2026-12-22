@@ -61,15 +61,15 @@ def test_matching_address_and_coordinates_are_verified(mock_gis):
     assert result.iloc[0]["Geographic Verification"] == "VERIFIED"
 
 
-def test_address_coordinate_disagreement_requires_review(mock_gis):
+def test_coordinates_win_when_the_address_disagrees(mock_gis):
     _, addresses = mock_gis
     addresses.loc[0, "REPORTING_MUNICIPALITY"] = "West Chester"
 
     result = geographic_verification.verify_call_geography(make_call())
 
-    assert result.iloc[0]["Geographic Verification"] == (
-        "ADDRESS COORDINATE DISCREPANCY - MANUAL REVIEW"
-    )
+    assert result.iloc[0]["Geographic Verification"] == "VERIFIED"
+    assert result.iloc[0]["Verified Municipality"] == "West Goshen"
+    assert "West Chester" in result.iloc[0]["Location Review Note"]
 
 
 @pytest.mark.parametrize("match_status", [
@@ -88,15 +88,15 @@ def test_f26_status_does_not_affect_geography(mock_gis, match_status):
     )
 
 
-def test_missing_address_requires_review(mock_gis):
+def test_coordinates_are_enough_without_an_address(mock_gis):
     call = make_call()
     call.loc[0, "Active Alert Address"] = ""
 
     result = geographic_verification.verify_call_geography(call)
 
-    assert result.iloc[0]["Geographic Verification"] == (
-        "MANUAL REVIEW - ADDRESS VERIFICATION"
-    )
+    assert result.iloc[0]["Geographic Verification"] == "VERIFIED"
+    assert result.iloc[0]["Municipality Source"] == "Active Alert coordinates"
+    assert result.iloc[0]["Location Review Note"] == ""
 
 
 def test_chadds_ford_requires_manual_review(mock_gis):
@@ -138,7 +138,43 @@ def test_blank_coordinates_are_reported_as_missing(mock_gis, blank):
     result = geographic_verification.verify_call_geography(call)
 
     assert result.iloc[0]["Coordinate Verification"] == "MISSING COORDINATES"
+    assert result.iloc[0]["Verified Municipality"] == "West Goshen"
+    assert result.iloc[0]["Municipality Source"] == "Active Alert address"
+    assert result.iloc[0]["Location Review Note"]
+
+    call.loc[0, "Active Alert Address"] = "unknown"
+    result = geographic_verification.verify_call_geography(call)
+
+    assert result.iloc[0]["Verified Municipality"] is None
+    assert result.iloc[0]["Geographic Verification"] == (
+        "MANUAL REVIEW - LOCATION UNKNOWN"
+    )
+
+
+@pytest.mark.parametrize("municipality", ["Chadds Ford", "Unapproved Place"])
+def test_address_fallback_respects_municipality_rules(mock_gis, municipality):
+    _, addresses = mock_gis
+    addresses.loc[0, "REPORTING_MUNICIPALITY"] = municipality
+    call = make_call()
+    call.loc[0, "Active Alert Latitude"] = "0"
+    call.loc[0, "Active Alert Longitude"] = "0"
+
+    result = geographic_verification.verify_call_geography(call)
+
     assert result.iloc[0]["Geographic Verification"] != "VERIFIED"
+
+
+def test_unconfirmed_call_near_a_line_is_counted_with_a_note(mock_gis):
+    call = make_call()
+    call.loc[0, "Active Alert Latitude"] = "39.90005"
+
+    confirmed = geographic_verification.verify_call_geography(call)
+    call.loc[0, "Active Alert Address"] = "unknown"
+    unconfirmed = geographic_verification.verify_call_geography(call)
+
+    assert confirmed.iloc[0]["Location Review Note"] == ""
+    assert unconfirmed.iloc[0]["Geographic Verification"] == "VERIFIED"
+    assert "municipal line" in unconfirmed.iloc[0]["Location Review Note"]
 
 
 def test_original_active_alert_address_is_preserved(mock_gis):

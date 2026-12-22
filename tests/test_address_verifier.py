@@ -116,3 +116,16 @@ def test_city_of_coatesville_uses_its_reporting_name(tmp_path, monkeypatch):
 
     assert result["municipality"] == "Coatesville"
     assert result["status"] == "ADDRESS MATCHED"
+
+
+def test_county_street_abbreviations_match_full_names():
+    from src.processors.address_verifier import normalize_address
+
+    for full, county in (
+        ("Lane", "LA"), ("Avenue", "AV"), ("Pike", "PK"), ("Way", "WY"),
+        ("Circle", "CI"), ("Boulevard", "BL"), ("Highway", "HW"),
+        ("Terrace", "TC"), ("Trail", "TR"), ("Parkway", "PW"),
+    ):
+        assert normalize_address(f"1 Test {full}") == (
+            normalize_address(f"1 TEST {county}")
+        )

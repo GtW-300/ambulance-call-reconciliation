@@ -40,9 +40,16 @@ A reviewer may leave a date blank. The record is still reported and saved, stays
 
 ## Geographic Verification
 
-Each record is checked using its own Active Alert address and coordinates, whatever its F26 status. It is `VERIFIED` only when the coordinates fall in an approved municipality and the county address reference gives the same municipality. Only verified records with a date count toward official totals.
+The Active Alert latitude and longitude decide the municipality, whatever the F26 status. Coordinates inside an approved municipality make the record `VERIFIED`. Only verified records with a date count toward official totals.
 
-Records outside the approved municipalities or the available county boundaries keep that status and appear on the Outside Service Area sheet.
+If the coordinates are missing, invalid, or on a shared line, the address decides instead, provided the county address list places it in one approved municipality. If neither can place the call, it is marked `MANUAL REVIEW - LOCATION UNKNOWN` and not counted.
+
+The address is otherwise a cross-check. These records are counted by their coordinates and listed on the Exceptions sheet as `LOCATION CHECK - COUNTED`:
+
+- The county list places the address in a different municipality.
+- The call is within 10 meters of a municipal line and the address does not confirm the municipality.
+
+`Municipality Source` shows whether coordinates or the address decided. Records outside the approved municipalities or the available county boundaries keep that status and appear on the Outside Service Area sheet. Chadds Ford always needs manual review, as described below.
 
 ## Import History
 
@@ -67,4 +74,4 @@ The application must:
 
 This is an intentional business exception approved by management, not a data-processing error.
 
-All other approved municipalities continue through the standard automated address and coordinate verification process.
+All other approved municipalities follow the Geographic Verification rules above.

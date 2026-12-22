@@ -24,6 +24,20 @@ STREET_SUFFIXES = {
     "TERRACE": "TER",
     "PARKWAY": "PKWY",
     "WAY": "WAY",
+    "SQUARE": "SQ",
+    "RUN": "RN",
+    "ALLEY": "AL",
+    # Short forms used by the county address points.
+    "AV": "AVE",
+    "BL": "BLVD",
+    "CI": "CIR",
+    "HW": "HWY",
+    "LA": "LN",
+    "PK": "PIKE",
+    "PW": "PKWY",
+    "TC": "TER",
+    "TR": "TRL",
+    "WY": "WAY",
 }
 
 
