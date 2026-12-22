@@ -10,7 +10,35 @@ from src.core.source_dates import is_blank, normalize_source_date
 
 
 DATE_COLUMN = "Dispatch Date"
-MAX_AI_BATCH_SIZE = 20
+
+# Separate month, day, and year fields stop the model from swapping them.
+# Each date is its own request because the small local model returns nothing
+# useful for lists. The limit keeps a damaged workbook from delaying review.
+MAX_AI_RECORDS = 50
+
+AI_INSTRUCTIONS = (
+    "You read dispatch dates typed in unusual formats. Copy the calendar date "
+    "that is written in the text as month, day, and year numbers. In a numeric "
+    "date the first number is the month and the second is the day. Ignore the time of day and any time zone label; "
+    "never convert the time. If the text does not contain a complete date, "
+    "return null for all three. Never guess.\n"
+    "Examples:\n"
+    "'07/04/2025 13:05:00 EDTT' is month 7, day 4, year 2025.\n"
+    "'Mon 7 July 2025 0815 hrs' is month 7, day 7, year 2025.\n"
+    "'pending' is null."
+)
+
+# Constraining the reply stops the model from echoing the request.
+AI_RESPONSE_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "reason": {"type": "string"},
+        "month": {"type": ["integer", "null"]},
+        "day": {"type": ["integer", "null"]},
+        "year": {"type": ["integer", "null"]},
+    },
+    "required": ["reason", "month", "day", "year"],
+}
 
 
 def _parse_date(value: Any):
@@ -55,14 +83,28 @@ def _validate_ai_date(value: Any):
 
 
 def _is_supported_by_text(suggested_date, original: str) -> bool:
-    """Reject a suggestion whose day or year is absent from the source text."""
+    """Reject a suggestion that does not restate the date in the source text."""
     if suggested_date is None:
         return False
 
     parsed = datetime.strptime(suggested_date, "%Y-%m-%d")
+    numeric = re.search(r"(\d{1,2})[/-](\d{1,2})[/-](\d{4}|\d{2})\b", original)
+
+    # Source systems write numeric dates month first.
+    if numeric and not re.search(r"\d{4}[/-]\d{1,2}[/-]\d", original):
+        month, day, year = (int(part) for part in numeric.groups())
+        return (parsed.month, parsed.day, parsed.year % 100) == (
+            month, day, year % 100
+        )
+
     numbers = {int(number) for number in re.findall(r"\d+", original)}
 
-    return parsed.day in numbers and bool(
+    has_month = (
+        parsed.month in numbers
+        or parsed.strftime("%b").lower() in original.lower()
+    )
+
+    return has_month and parsed.day in numbers and bool(
         {parsed.year, parsed.year % 100} & numbers
     )
 
@@ -83,91 +125,33 @@ def _request_ai_suggestions(records, client=None):
     model = settings.get("model", "llama3.2:3b")
     suggestions = {}
 
-    for start in range(0, len(records), MAX_AI_BATCH_SIZE):
-        batch = records[start:start + MAX_AI_BATCH_SIZE]
-
-        prompt = {
-            "records": batch,
-            "instructions": [
-                "Interpret the supplied dispatch date values cautiously.",
-                "Return dates only when the original text clearly supports one date.",
-                "Do not invent missing dates.",
-                "Do not infer dates from row order or incident numbers.",
-                "Do not resolve ambiguous numeric dates such as 03/04/2026.",
-                "Do not interpret relative dates such as yesterday without a reference date.",
-                "Return null when the date is ambiguous or unsupported.",
-                "Use YYYY-MM-DD for a supported date.",
-                "Preserve the supplied row number in every result.",
-            ],
-            "required_response": {
-                "results": [
-                    {
-                        "row": 1,
-                        "normalized_date": "YYYY-MM-DD or null",
-                        "reason": "Brief explanation",
-                    }
-                ]
-            },
-        }
+    for record in records[:MAX_AI_RECORDS]:
+        original = record["original_date"]
 
         try:
             response = client.chat(
                 model=model,
                 messages=[
-                    {
-                        "role": "system",
-                        "content": (
-                            "You are a cautious data-quality assistant. "
-                            "You must not guess dates. Return valid JSON only."
-                        ),
-                    },
-                    {
-                        "role": "user",
-                        "content": json.dumps(prompt),
-                    },
+                    {"role": "system", "content": AI_INSTRUCTIONS},
+                    {"role": "user", "content": f"Text: '{original}'"},
                 ],
-                format="json",
+                format=AI_RESPONSE_SCHEMA,
                 options={"temperature": 0},
             )
-
             result = json.loads(response.message.content)
-
-            if not isinstance(result, dict):
-                continue
-
-            returned = result.get("results", [])
-
-            if not isinstance(returned, list):
-                continue
-
-            allowed_rows = {
-                item["row"]: item["original_date"] for item in batch
-            }
-
-            for item in returned:
-                if not isinstance(item, dict):
-                    continue
-
-                row_number = item.get("row")
-
-                if row_number not in allowed_rows:
-                    continue
-
-                suggested = _validate_ai_date(item.get("normalized_date"))
-
-                if not _is_supported_by_text(
-                    suggested, allowed_rows[row_number]
-                ):
-                    continue
-
-                suggestions[row_number] = {
-                    "suggested_date": suggested,
-                    "reason": str(item.get("reason", ""))[:500],
-                }
-
+            suggested = _validate_ai_date(
+                f"{result['year']:04d}-{result['month']:02d}-"
+                f"{result['day']:02d}"
+            )
         except Exception:
             # AI failure must never prevent the original data being preserved.
             continue
+
+        if _is_supported_by_text(suggested, original):
+            suggestions[record["row"]] = {
+                "suggested_date": suggested,
+                "reason": str(result.get("reason", ""))[:500],
+            }
 
     return suggestions
 

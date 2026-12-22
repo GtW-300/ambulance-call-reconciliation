@@ -422,6 +422,20 @@ class AmbulanceReconciliationApp(ctk.CTk):
                 )
                 entry.pack(anchor="w", padx=13, pady=(0, 12))
 
+                if suggestion:
+                    def use_suggestion(target=entry, value=suggestion):
+                        target.delete(0, "end")
+                        target.insert(0, value)
+
+                    ctk.CTkButton(
+                        card,
+                        text="Use AI suggestion",
+                        width=150,
+                        fg_color=GFAC_BLUE,
+                        hover_color=BLUE_HOVER,
+                        command=use_suggestion,
+                    ).pack(anchor="w", padx=13, pady=(0, 12))
+
                 entries[row_number] = entry
 
             def cancel_review():

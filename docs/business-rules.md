@@ -32,7 +32,7 @@ The application uses the calendar date the source displays. `EDT`, `EST`, and th
 
 Original source values are stored unchanged beside the normalized date. Dates are never inferred from neighboring records.
 
-A reviewer may leave a date blank. The record is still reported and saved, stays flagged `DATE REVIEW REQUIRED`, and is excluded from official totals. AI suggestions are shown as unconfirmed and must be typed in by the reviewer.
+A reviewer may leave a date blank. The record is still reported and saved, stays flagged `DATE REVIEW REQUIRED`, and is excluded from official totals. Local AI reads up to 50 unrecognized date texts per import. A suggestion is discarded unless it restates the month, day, and year in the text, and it is used only when the reviewer clicks it or types it in.
 
 ## Geographic Verification
 
